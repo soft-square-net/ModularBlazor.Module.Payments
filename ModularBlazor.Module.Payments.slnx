@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WebApi.Modules.Payments.Core/WebApi.Modules.Payments.Core.csproj" />
+    <Project Path="src/WebApi.Modules.Payments.UseCases/WebApi.Modules.Payments.UseCases.csproj" />
+    <Project Path="src/WebApi.Modules.Payments.Infrastructure/WebApi.Modules.Payments.Infrastructure.csproj" />
+    <Project Path="src/WebApi.Modules.Payments.Web/WebApi.Modules.Payments.Web.csproj" />
+    <Project Path="src/WebApi.Modules.Payments.Client/WebApi.Modules.Payments.Client.csproj" />
+    <Project Path="src/Module.Payments/Module.Payments.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WebApi.Modules.Payments.UnitTests/WebApi.Modules.Payments.UnitTests.csproj" />
+    <Project Path="tests/WebApi.Modules.Payments.IntegrationTests/WebApi.Modules.Payments.IntegrationTests.csproj" />
+  </Folder>
+</Solution>
