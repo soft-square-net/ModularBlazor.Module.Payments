@@ -80,6 +80,9 @@ public sealed class PaymentFlowTests : IDisposable
         public EfRepository<ProviderAccount> Accounts => new(Db);
         public EfRepository<WebhookEvent> Inbox => new(Db);
         public EfRepository<AuditEntry> Audit => new(Db);
+        public EfRepository<ReconciliationDifference> Differences => new(Db);
+
+        public ReconcileHandler Reconciler => new(Intents, Accounts, Differences, Audit, Providers, Secrets, TenantContext, Access, clock);
 
         public Scope Signed(string user = "admin-1") { Access.UserId.Returns(user); return this; }
 
@@ -348,5 +351,94 @@ public sealed class PaymentFlowTests : IDisposable
         var result = await new PutProviderAccountHandler(s.Accounts, s.Audit, s.Providers, s.Secrets, s.TenantContext, s.Access, _clock)
             .Handle(new PutProviderAccountCommand("fake", false, true, ["card"], null), Ct);
         result.Status.ShouldBe(Ardalis.Result.ResultStatus.Invalid);
+    }
+
+    private static ReconcileCommand Run(params ProviderTransaction[] lines) =>
+        new("fake", new DateTimeOffset(2026, 12, 22, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero), lines);
+
+    [Fact]
+    public async Task AReportThatSaysPaidWhenWeSawNoWebhookIsRecordedForReviewAndChangesNothing()
+    {
+        var (id, reference) = await StartedAsync();
+
+        using (var s = For())
+            (await s.Reconciler.Handle(Run(new ProviderTransaction(reference, true, 10_000, "EGP")), Ct)).Value.ShouldBe(new ReconcileResultDto(1, 1, 0));
+        // The same report again: the open difference is not recorded twice.
+        using (var s = For())
+            (await s.Reconciler.Handle(Run(new ProviderTransaction(reference, true, 10_000, "EGP")), Ct)).Value.ShouldBe(new ReconcileResultDto(1, 0, 1));
+
+        using var read = For();
+        var difference = await read.Db.Differences.SingleAsync(Ct);
+        difference.Kind.ShouldBe(DifferenceKind.PaidOnlyAtProvider);
+        difference.IntentId.ShouldBe(id);
+        difference.LocalAmountMinor.ShouldBe(10_000);
+        // Never a silent fix: the payment still waits.
+        (await new GetIntentHandler(read.Intents, _events, _clock).Handle(new GetIntentQuery(id), Ct)).Value.State.ShouldBe("AwaitingPayer");
+        _events.Published.ShouldNotContain(e => e.Type == PaymentEvents.IntentPaid);
+    }
+
+    [Fact]
+    public async Task DifferencesInAmountMissingAndUnknownPaymentsAreFound()
+    {
+        var (_, paidRef) = await StartedAsync(key: "k-paid");
+        using (var s = For()) await s.Webhooks.Handle(Report(paidRef, "payment.succeeded", 10_000, "evt-a"), Ct);
+        string otherRef;
+        using (var s = For())
+        {
+            var other = await s.CreateAsync("k-other", 5_000, "43");
+            await s.StartAsync(other.Id);
+            otherRef = (await s.Intents.FirstOrDefaultAsync(new IntentByPublicIdSpec(other.Id), Ct))!.Attempts.Single().ProviderRef!;
+            await s.Webhooks.Handle(Report(otherRef, "payment.succeeded", 5_000, "evt-b"), Ct);
+        }
+
+        using (var s = For())
+            // paidRef: the provider took another amount; otherRef: not in the report at all; fake_unknown: a payment we never made.
+            (await s.Reconciler.Handle(Run(new ProviderTransaction(paidRef, true, 9_000, "EGP"), new ProviderTransaction("fake_unknown", true, 700, "EGP")), Ct))
+                .Value.ShouldBe(new ReconcileResultDto(2, 3, 0));
+
+        using var read = For();
+        var kinds = (await read.Db.Differences.ToListAsync(Ct)).ToDictionary(d => d.ProviderRef, d => d.Kind);
+        kinds[paidRef].ShouldBe(DifferenceKind.AmountMismatch);
+        kinds[otherRef].ShouldBe(DifferenceKind.PaidOnlyHere);
+        kinds["fake_unknown"].ShouldBe(DifferenceKind.UnknownAtProvider);
+    }
+
+    [Fact]
+    public async Task ADifferenceIsResolvedOnceWithANoteAndAudited()
+    {
+        var (_, reference) = await StartedAsync();
+        using (var s = For()) await s.Reconciler.Handle(Run(new ProviderTransaction(reference, true, 10_000, "EGP")), Ct);
+        int id;
+        using (var s = For()) id = (await s.Db.Differences.SingleAsync(Ct)).Id;
+
+        using (var s = For("acme"))
+        {
+            var handler = new ResolveDifferenceHandler(s.Differences, s.Audit, s.Access, _clock);
+            (await handler.Handle(new ResolveDifferenceCommand(id, "Checked at the provider; the payer paid, payment confirmed by hand."), Ct)).Value.State.ShouldBe("Resolved");
+            await Should.ThrowAsync<DomainException>(async () => await handler.Handle(new ResolveDifferenceCommand(id, "again"), Ct));
+        }
+        using var read = For();
+        (await read.Db.AuditEntries.AnyAsync(a => a.Action == "difference.resolved", Ct)).ShouldBeTrue();
+        // A resolved difference no longer blocks a new one for the same payment.
+        using (var s = For()) (await s.Reconciler.Handle(Run(new ProviderTransaction(reference, true, 10_000, "EGP")), Ct)).Value.Found.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task WithoutLinesAProviderThatCannotListAsksForAnImport()
+    {
+        await StartedAsync();
+        using var s = For();
+        var result = await s.Reconciler.Handle(new ReconcileCommand("fake", new DateTimeOffset(2026, 12, 22, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero), null), Ct);
+        result.Status.ShouldBe(Ardalis.Result.ResultStatus.Invalid);
+    }
+
+    [Fact]
+    public async Task ADifferenceBelongsToOneTenant()
+    {
+        var (_, reference) = await StartedAsync("acme");
+        using (var s = For("acme")) await s.Reconciler.Handle(Run(new ProviderTransaction(reference, true, 10_000, "EGP")), Ct);
+
+        using var globex = For("globex");
+        (await globex.Db.Differences.CountAsync(Ct)).ShouldBe(0);
     }
 }

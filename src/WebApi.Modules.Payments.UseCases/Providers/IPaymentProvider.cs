@@ -33,7 +33,17 @@ public interface IPaymentProvider
     Task<WebhookParse?> ConfirmAsync(ConfirmRequest request, string secret, CancellationToken ct) => Task.FromResult<WebhookParse?>(null);
 
     Task<RefundOutcome> RefundAsync(RefundRequest request, string secret, CancellationToken ct);
+
+    /// <summary>
+    /// The provider's own list of payments made between two times, for reconciliation. Null when the adapter cannot fetch one
+    /// (the report is then imported by a person). The list must be complete for the window, or "missing at the provider" would be wrong.
+    /// </summary>
+    Task<IReadOnlyList<ProviderTransaction>?> ListTransactionsAsync(DateTimeOffset from, DateTimeOffset to, string secret, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<ProviderTransaction>?>(null);
 }
+
+/// <summary>One line of a provider's report: our payment's provider reference, whether it is paid, the amount in minor units.</summary>
+public sealed record ProviderTransaction(string ProviderRef, bool Paid, long AmountMinor, string Currency);
 
 /// <param name="IntentId">The public id of our intent (sent as the merchant reference).</param>
 /// <param name="IdempotencyKey">Unique per attempt: a retried call must not create a second payment at the provider.</param>
