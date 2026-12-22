@@ -1,0 +1,98 @@
+using System.Text;
+using Microsoft.AspNetCore.Mvc;
+using soft.square.net.WebApi.Modules.Payments.Core.Contracts;
+using soft.square.net.WebApi.Modules.Payments.UseCases.Payments;
+
+namespace soft.square.net.WebApi.Modules.Payments.Web.Payments;
+
+/// <summary>POST /intents: ask for a payment (idempotent by the request's key); 201 with the payment, or 200 when the key already made one.</summary>
+public sealed class CreateIntent : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder g) =>
+        g.MapPost("/", HandleAsync).RequirePermission(PaymentsPermissions.Request).WithName("Payments_CreateIntent");
+
+    private static async Task<Results<Created<IntentDto>, ProblemHttpResult>> HandleAsync(PaymentRequest request, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new CreateIntentCommand(request), ct)).ToCreatedResult(i => $"intents/{i.Id}");
+}
+
+/// <summary>GET /intents/{id}: the payment behind a payer's link. Any signed-in user who has the (unguessable) id.</summary>
+public sealed class GetIntent : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder g) =>
+        g.MapGet("/{id}", HandleAsync).WithName("Payments_GetIntent");
+
+    private static async Task<Results<Ok<IntentDto>, ProblemHttpResult>> HandleAsync(string id, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new GetIntentQuery(id), ct)).ToOkResult();
+}
+
+/// <summary>GET /intents?page=&amp;pageSize=&amp;state=: the tenant's payments, newest first.</summary>
+public sealed class ListIntents : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder g) =>
+        g.MapGet("/", HandleAsync).RequirePermission(PaymentsPermissions.Read).WithName("Payments_ListIntents");
+
+    private static async Task<Results<Ok<IntentPage>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct, int page = 1, int pageSize = 20, string? state = null) =>
+        (await sender.Send(new ListIntentsQuery(page, pageSize, state), ct)).ToOkResult();
+}
+
+/// <summary>GET /methods: the methods the payer can choose now.</summary>
+public sealed class ListMethods : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder g) =>
+        g.MapGet("/methods", HandleAsync).WithName("Payments_ListMethods");
+
+    private static async Task<Results<Ok<IReadOnlyList<MethodOption>>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
+        (await sender.Send(new ListMethodsQuery(), ct)).ToOkResult();
+}
+
+/// <summary>POST /intents/{id}/attempts: start paying with a method; returns the payment with the attempt (redirect or voucher).</summary>
+public sealed class StartAttempt : IEndpoint
+{
+    public sealed record NewAttempt(string Method, string? ReturnUrl);
+
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder g) =>
+        g.MapPost("/{id}/attempts", HandleAsync).WithName("Payments_StartAttempt");
+
+    private static async Task<Results<Ok<IntentDto>, ProblemHttpResult>> HandleAsync(string id, NewAttempt request, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new StartAttemptCommand(id, request.Method, request.ReturnUrl ?? $"/pay/{id}/result"), ct)).ToOkResult();
+}
+
+/// <summary>POST /intents/{id}/refunds: refund a paid payment, in full or part.</summary>
+public sealed class Refund : IEndpoint
+{
+    public sealed record NewRefund(long AmountMinor, string Reason);
+
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder g) =>
+        g.MapPost("/{id}/refunds", HandleAsync).RequirePermission(PaymentsPermissions.RefundApprove).WithName("Payments_Refund");
+
+    private static async Task<Results<Ok<IntentDto>, ProblemHttpResult>> HandleAsync(string id, NewRefund request, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new RefundCommand(id, request.AmountMinor, request.Reason), ct)).ToOkResult();
+}
+
+/// <summary>POST /intents/{id}/fake-report?succeed=true: development only (fake provider on), else 404.</summary>
+public sealed class SimulateFake : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder g) =>
+        g.MapPost("/{id}/fake-report", HandleAsync).WithName("Payments_FakeReport");
+
+    private static async Task<Results<Ok<IntentDto>, ProblemHttpResult>> HandleAsync(string id, ISender sender, CancellationToken ct, bool succeed = true) =>
+        (await sender.Send(new SimulateFakePaymentCommand(id, succeed), ct)).ToOkResult();
+}
+
+/// <summary>GET /providers and PUT /providers/{provider}: the connected providers (no secrets) and their set-up.</summary>
+public sealed class ProviderAccounts : IEndpoint
+{
+    public sealed record AccountBody(bool Live, bool Enabled, IReadOnlyList<string> Methods, string? Secret);
+
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder g)
+    {
+        g.MapPut("/{provider}", PutAsync).RequirePermission(PaymentsPermissions.ProvidersManage).WithName("Payments_PutProvider");
+        return g.MapGet("/", ListAsync).RequirePermission(PaymentsPermissions.ProvidersManage).WithName("Payments_ListProviders");
+    }
+
+    private static async Task<Results<Ok<IReadOnlyList<ProviderAccountDto>>, ProblemHttpResult>> ListAsync(ISender sender, CancellationToken ct) =>
+        (await sender.Send(new ListProviderAccountsQuery(), ct)).ToOkResult();
+
+    private static async Task<Results<Ok<ProviderAccountDto>, ProblemHttpResult>> PutAsync(string provider, AccountBody body, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new PutProviderAccountCommand(provider, body.Live, body.Enabled, body.Methods, body.Secret), ct)).ToOkResult();
+}

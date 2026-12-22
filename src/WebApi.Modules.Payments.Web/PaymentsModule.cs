@@ -15,8 +15,8 @@ public sealed class PaymentsModule : IRuntimeModule
 {
     public ModuleManifest Manifest { get; } = new("payments", "Payments", "0.1.0", "payments")
     {
-        Description = "Payments: notes per tenant (the template's example; replace with the module's own features).",
-        DefaultSettings = new Dictionary<string, string?> { ["Payments:MaxPageSize"] = "100" },
+        Description = "Online payments: payment requests from other modules, hosted checkout, provider adapters, refunds. Card data is never stored.",
+        DefaultSettings = new Dictionary<string, string?> { ["Payments:MaxPageSize"] = "100", ["Payments:FakeProviderEnabled"] = "false" },
         Permissions = PaymentsPermissions.All
     };
 
