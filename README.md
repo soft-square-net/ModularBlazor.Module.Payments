@@ -120,7 +120,7 @@ In Development the platform seeds the tenants `acme` and `globex`. The playgroun
 `acme` to the dev accounts through `Access:DevGrants`: `acme-admin@modular.local` gets `payments.*`,
 `editor@modular.local` gets `payments.read`. Their passwords are in the platform's
 `WebApi.Identity.Server/appsettings.Development.json`. Sign in on http://localhost:5070 as `acme-admin@modular.local`
-and open **Payments** for the Notes page; the API is browsable at http://localhost:5080/scalar.
+and open **Payments** for the payments page; the API is browsable at http://localhost:5080/scalar.
 
 Data stays in the Docker volume `payments-playground-data` and in `playground/.data`; delete both to start over.
 
