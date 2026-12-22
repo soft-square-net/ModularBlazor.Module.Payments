@@ -51,7 +51,7 @@ and open the link of their payment (an unguessable id).
 | `POST /privacy/erase` `{ payerRef }` | `payments.pii.erase` | clear that payer reference from their payments; amounts, receipts, attempts and refunds stay; audited by fingerprint |
 | `POST /intents/{id}/fake-report?succeed=` | signed in | development only: the fake provider reports; 404 unless `Payments:FakeProviderEnabled` |
 
-Other modules ask for a payment with `PaymentRequest` (`Core/Contracts`) and fulfil the order when they hear
+Other modules ask for a payment with `PaymentRequest` (`Core/Contracts`); the optional `UnitPath` (`/{root}/.../{unit}`, 32 digit ids) is the organization unit the asking record belongs to: it is stored, shown on the payment and carried on every `payments.*` event, and is where refund approvers will be asked (workflow approval, see the plan), and fulfil the order when they hear
 `payments.intent-paid.v1` (also `intent-failed`, `intent-expired`, `refund-requested`, `refund-completed`), never from the browser's return.
 Every call needs a signed-in caller in a tenant. The public routes (webhooks 120 per minute, starting or confirming a payment 30 per minute) are limited per caller address and payment, in each instance's memory (429 with `Retry-After`); behind a proxy the host must set the forwarded address. Settings: `Payments:MaxPageSize`, `Payments:FakeProviderEnabled`.
 

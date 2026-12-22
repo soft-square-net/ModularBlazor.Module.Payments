@@ -37,10 +37,12 @@ public sealed class PaymentFlowTests : IDisposable
     private sealed class Events : IIntegrationEvents
     {
         public List<(string Type, object Data)> Published { get; } = [];
+        public List<(string Type, string? UnitPath)> Units { get; } = [];
 
         public IntegrationEnvelope Publish(string type, object data, string subject, string? unitPath = null, string? orgId = null)
         {
             Published.Add((type, data));
+            Units.Add((type, unitPath));
             return new IntegrationEnvelope(Guid.NewGuid(), type, "t", subject, DateTimeOffset.UtcNow, "c", "payments", default);
         }
     }
@@ -495,5 +497,38 @@ public sealed class PaymentFlowTests : IDisposable
         audit.Count.ShouldBe(2);
         audit.ShouldAllBe(a => !a.Subject.Contains("ahmed") && !a.Detail.Contains("ahmed"));
         (await new ExportPayerDataHandler(read.Intents, read.Audit, read.Access, _clock).Handle(new ExportPayerDataQuery("user-ahmed@example.test"), Ct)).Value.Payments.ShouldBeEmpty();
+    }
+
+    private const string Unit = "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    [Fact]
+    public async Task AUnitPathIsStoredAndTravelsOnTheEvents()
+    {
+        string id;
+        using (var s = For())
+        {
+            await s.SetUpFakeAsync();
+            var created = (await new CreateIntentHandler(s.Intents, s.Access, _clock).Handle(new CreateIntentCommand(new PaymentRequest(
+                new PaymentSource("realestate", "deposit", "9"), "EGP", [new PaymentLineRequest("L1", "Deposit", 1, 10_000, 0)], "k-unit", UnitPath: Unit)), Ct)).Value;
+            created.UnitPath.ShouldBe(Unit);
+            id = created.Id;
+            var started = await s.StartAsync(id);
+        }
+        string reference;
+        using (var s = For()) reference = (await s.Intents.FirstOrDefaultAsync(new IntentByPublicIdSpec(id), Ct))!.Attempts.Single().ProviderRef!;
+        using (var s = For()) await s.Webhooks.Handle(Report(reference, "payment.succeeded", 10_000), Ct);
+
+        _events.Units.ShouldContain((PaymentEvents.IntentPaid, Unit));
+    }
+
+    [Theory]
+    [InlineData("not-a-path")]
+    [InlineData("/ABCDEFABCDEFABCDEFABCDEFABCDEFAB")]
+    [InlineData("/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/short")]
+    public async Task ABadUnitPathIsRefused(string path)
+    {
+        using var s = For();
+        await Should.ThrowAsync<DomainException>(async () => await new CreateIntentHandler(s.Intents, s.Access, _clock).Handle(new CreateIntentCommand(new PaymentRequest(
+            new PaymentSource("realestate", "deposit", "9"), "EGP", [new PaymentLineRequest("L1", "Deposit", 1, 10_000, 0)], "k-bad", UnitPath: path)), Ct));
     }
 }

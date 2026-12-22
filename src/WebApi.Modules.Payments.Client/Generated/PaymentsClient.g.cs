@@ -1969,6 +1969,9 @@ namespace soft.square.net.WebApi.Modules.Payments.Client
         [System.ComponentModel.DataAnnotations.Required]
         public System.Collections.Generic.IReadOnlyList<RefundDto> Refunds { get; set; } = new System.Collections.Generic.List<RefundDto>();
 
+        [System.Text.Json.Serialization.JsonPropertyName("unitPath")]
+        public string? UnitPath { get; set; } = default!;
+
         private System.Collections.Generic.IDictionary<string, object>? _additionalProperties;
 
         [System.Text.Json.Serialization.JsonExtensionData]
@@ -2289,6 +2292,9 @@ namespace soft.square.net.WebApi.Modules.Payments.Client
 
         [System.Text.Json.Serialization.JsonPropertyName("metadata")]
         public string? Metadata { get; set; } = default!;
+
+        [System.Text.Json.Serialization.JsonPropertyName("unitPath")]
+        public string? UnitPath { get; set; } = default!;
 
         private System.Collections.Generic.IDictionary<string, object>? _additionalProperties;
 

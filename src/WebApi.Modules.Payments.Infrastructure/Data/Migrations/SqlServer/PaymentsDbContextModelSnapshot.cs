@@ -296,6 +296,10 @@ namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Migrations.SqlS
                     b.Property<long>("TotalMinor")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("UnitPath")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("datetimeoffset");
 

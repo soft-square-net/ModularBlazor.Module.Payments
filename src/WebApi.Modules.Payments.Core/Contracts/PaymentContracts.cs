@@ -15,7 +15,8 @@ public sealed record PaymentRequest(
     string? DescriptionEn = null,
     string? PayerRef = null,
     DateTimeOffset? ExpiresAt = null,
-    string? Metadata = null);
+    string? Metadata = null,
+    string? UnitPath = null);
 
 /// <summary>The thing being paid for, in the asking module's own words: <c>realestate</c>, <c>deposit</c>, <c>listing-42</c>.</summary>
 public sealed record PaymentSource(string Module, string Kind, string Id);

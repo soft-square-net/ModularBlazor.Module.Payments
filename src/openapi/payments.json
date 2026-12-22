@@ -968,6 +968,12 @@
             "items": {
               "$ref": "#/components/schemas/RefundDto"
             }
+          },
+          "unitPath": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -1276,6 +1282,12 @@
             "format": "date-time"
           },
           "metadata": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitPath": {
             "type": [
               "null",
               "string"

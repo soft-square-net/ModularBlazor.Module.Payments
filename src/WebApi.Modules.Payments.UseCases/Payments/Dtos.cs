@@ -13,14 +13,15 @@ public sealed record RefundDto(int Id, long AmountMinor, string Reason, string S
 public sealed record IntentDto(string Id, string State, string Currency, long SubtotalMinor, long TaxMinor, long TotalMinor, long RefundedMinor,
     DateTimeOffset ExpiresAt, DateTimeOffset CreatedAt, DateTimeOffset? PaidAt, string? ReceiptNumber, bool LatePayment,
     string? DescriptionAr, string? DescriptionEn, PaymentSource Source, IReadOnlyList<LineDto> Lines,
-    IReadOnlyList<AttemptDto> Attempts, IReadOnlyList<RefundDto> Refunds)
+    IReadOnlyList<AttemptDto> Attempts, IReadOnlyList<RefundDto> Refunds, string? UnitPath = null)
 {
     public static IntentDto From(PaymentIntent i) => new(i.PublicId, i.State.ToString(), i.Currency, i.SubtotalMinor, i.TaxMinor, i.TotalMinor,
         i.RefundedMinor, i.ExpiresAt, i.CreatedAt, i.PaidAt, i.ReceiptNumber, i.LatePayment, i.DescriptionAr, i.DescriptionEn,
         new PaymentSource(i.SourceModule, i.SourceKind, i.SourceId),
         [.. i.Lines.Select(l => new LineDto(l.Ref, l.Name, l.Quantity, l.UnitPriceMinor, l.TaxRateBasisPoints, l.NetMinor, l.TaxMinor))],
         [.. i.Attempts.Select(a => new AttemptDto(a.Id, a.Provider, a.Method, a.State.ToString(), a.RedirectUrl, a.VoucherRef, a.VoucherExpiresAt, a.CreatedAt))],
-        [.. i.Refunds.Select(r => new RefundDto(r.Id, r.AmountMinor, r.Reason, r.State.ToString(), r.CreatedAt, r.RequestedBy, r.DecidedBy))]);
+        [.. i.Refunds.Select(r => new RefundDto(r.Id, r.AmountMinor, r.Reason, r.State.ToString(), r.CreatedAt, r.RequestedBy, r.DecidedBy))],
+        i.UnitPath);
 }
 
 public sealed record IntentSummaryDto(string Id, string State, string Currency, long TotalMinor, long RefundedMinor, string SourceModule, string SourceKind,

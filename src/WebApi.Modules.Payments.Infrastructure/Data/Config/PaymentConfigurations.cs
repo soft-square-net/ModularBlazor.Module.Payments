@@ -26,6 +26,7 @@ public sealed class PaymentIntentConfiguration : IEntityTypeConfiguration<Paymen
         i.Property(x => x.State).HasConversion<string>().HasMaxLength(20);
         i.Property(x => x.IdempotencyKey).HasMaxLength(PaymentIntent.KeyLength);
         i.Property(x => x.PayerRef).HasMaxLength(200);
+        i.Property(x => x.UnitPath).HasMaxLength(UnitPathRules.MaxLength);
         i.Property(x => x.CreatedBy).HasMaxLength(DataSchemaConstants.UserIdLength);
         i.Property(x => x.ReceiptNumber).HasMaxLength(40);
         i.Property(x => x.Version).IsConcurrencyToken();

@@ -160,6 +160,8 @@ public sealed class PaymentIntent : AggregateRoot<int>, ITenantOwned
     public IntentState State { get; private set; }
     public string IdempotencyKey { get; private set; } = "";
     public string? PayerRef { get; private set; }
+    /// <summary>The organization unit the asking module's record belongs to (<see cref="UnitPathRules"/>); refund approvers are asked there. Null when none.</summary>
+    public string? UnitPath { get; private set; }
     public string CreatedBy { get; private set; } = "";
     public DateTimeOffset ExpiresAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
@@ -177,7 +179,7 @@ public sealed class PaymentIntent : AggregateRoot<int>, ITenantOwned
 
     public static PaymentIntent Create(string createdBy, string sourceModule, string sourceKind, string sourceId, string currency,
         IEnumerable<(string Ref, string Name, int Quantity, long UnitPriceMinor, int TaxRateBasisPoints)> lines, string idempotencyKey,
-        string? descriptionAr, string? descriptionEn, string? payerRef, DateTimeOffset? expiresAt, DateTimeOffset now)
+        string? descriptionAr, string? descriptionEn, string? payerRef, DateTimeOffset? expiresAt, DateTimeOffset now, string? unitPath = null)
     {
         if (string.IsNullOrWhiteSpace(createdBy)) throw new DomainException("A payment is asked for by someone.");
         if (!Currencies.IsSupported(currency)) throw new DomainException($"The currency {currency} is not supported.");
@@ -190,7 +192,7 @@ public sealed class PaymentIntent : AggregateRoot<int>, ITenantOwned
         {
             PublicId = Guid.NewGuid().ToString("N"), CreatedBy = createdBy, SourceModule = sourceModule.Trim(), SourceKind = sourceKind.Trim(),
             SourceId = sourceId.Trim(), Currency = currency, IdempotencyKey = idempotencyKey.Trim(), DescriptionAr = descriptionAr,
-            DescriptionEn = descriptionEn, PayerRef = payerRef, State = IntentState.Created, CreatedAt = now, UpdatedAt = now,
+            DescriptionEn = descriptionEn, PayerRef = payerRef, UnitPath = UnitPathRules.Require(unitPath), State = IntentState.Created, CreatedAt = now, UpdatedAt = now,
             ExpiresAt = expiresAt ?? now + DefaultLifetime
         };
         foreach (var l in lines) intent._lines.Add(PaymentLine.Create(l.Ref, l.Name, l.Quantity, l.UnitPriceMinor, l.TaxRateBasisPoints));
