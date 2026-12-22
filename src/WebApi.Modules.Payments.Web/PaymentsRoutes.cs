@@ -13,6 +13,7 @@ public sealed class PaymentsRoutes : ICarterModule
         ListIntents.Map(intents);
         GetIntent.Map(intents);
         StartAttempt.Map(intents);
+        ConfirmPayment.Map(intents);
         RequestRefund.Map(intents);
         ApproveRefund.Map(intents);
         RejectRefund.Map(intents);

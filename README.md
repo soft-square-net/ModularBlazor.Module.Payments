@@ -38,6 +38,7 @@ and open the link of their payment (an unguessable id).
 | `GET /intents/{id}` | signed in | one payment by its public id (the payer's link); open payments past their time expire here |
 | `GET /methods` | signed in | the methods the payer can choose now |
 | `POST /intents/{id}/attempts` `{ method }` | signed in | start paying: a redirect or a voucher reference |
+| `POST /intents/{id}/confirm` | signed-in or payer link | the payer came back from the provider's page: finish or read the payment at the provider (PayPal captures the approved order); safe to repeat |
 | `POST /intents/{id}/refunds` `{ amountMinor, reason }` | `payments.refund.request` | ask for a refund, fully or partly; it waits for an approver |
 | `POST /intents/{id}/refunds/{refundId}/approve` | `payments.refund.approve` | approve (never your own request) and send it to the provider; approving again retries with the same key |
 | `POST /intents/{id}/refunds/{refundId}/reject` `{ reason }` | `payments.refund.approve` | turn a request down; nothing is sent |

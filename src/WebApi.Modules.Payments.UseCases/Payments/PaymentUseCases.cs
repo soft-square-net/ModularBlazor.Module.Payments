@@ -96,7 +96,7 @@ public sealed class ListIntentsHandler(IReadRepository<PaymentIntent> intents, I
 }
 
 /// <summary>The methods the payer can choose: those of every enabled provider account whose adapter is registered.</summary>
-public sealed record ListMethodsQuery : IQuery<Result<IReadOnlyList<MethodOption>>>;
+public sealed record ListMethodsQuery(string? Currency = null) : IQuery<Result<IReadOnlyList<MethodOption>>>;
 
 public sealed class ListMethodsHandler(IReadRepository<ProviderAccount> accounts, PaymentProviders providers)
     : IQueryHandler<ListMethodsQuery, Result<IReadOnlyList<MethodOption>>>
@@ -104,10 +104,13 @@ public sealed class ListMethodsHandler(IReadRepository<ProviderAccount> accounts
     public async ValueTask<Result<IReadOnlyList<MethodOption>>> Handle(ListMethodsQuery query, CancellationToken ct)
     {
         var list = await accounts.ListAsync(new EnabledAccountsSpec(), ct);
-        IReadOnlyList<MethodOption> options = [.. list.Where(a => providers.Find(a.Provider) is not null)
+        // With a currency, only the providers that can take it (PayPal does not take EGP).
+        IReadOnlyList<MethodOption> options = [.. list.Where(a => providers.Find(a.Provider) is { } p && Takes(p, query.Currency))
             .SelectMany(a => a.MethodList.Select(m => new MethodOption(m, a.Provider)))];
         return Result.Success(options);
     }
+
+    internal static bool Takes(IPaymentProvider provider, string? currency) => currency is null || provider.Currencies is null || provider.Currencies.Contains(currency, StringComparer.Ordinal);
 }
 
 // ---- pay ----
@@ -131,7 +134,7 @@ public sealed class StartAttemptHandler(IRepository<PaymentIntent> intents, IRea
         }
 
         var enabled = await accounts.ListAsync(new EnabledAccountsSpec(), ct);
-        var account = enabled.FirstOrDefault(a => a.MethodList.Contains(command.Method) && providers.Find(a.Provider) is not null);
+        var account = enabled.FirstOrDefault(a => a.MethodList.Contains(command.Method) && providers.Find(a.Provider) is { } p && ListMethodsHandler.Takes(p, intent.Currency));
         if (account is null) return Result<IntentDto>.Invalid(new ValidationError("This payment method is not available."));
         var provider = providers.Find(account.Provider)!;
         if (account.SecretProtected is null || !secrets.TryUnprotect(PaymentSupport.ScopeOf(tenant, account.Provider), account.SecretProtected, out var secret) || secret is null)
@@ -151,6 +154,59 @@ public sealed class StartAttemptHandler(IRepository<PaymentIntent> intents, IRea
             return Result<IntentDto>.Unavailable("The payment provider did not answer; try again.");
         }
         await intents.UpdateAsync(intent, ct);
+        return IntentDto.From(intent);
+    }
+}
+
+// ---- after the payer returns ----
+
+/// <summary>
+/// The payer came back from the provider's page: ask the provider to finish or report the payment (PayPal: capture the
+/// approved order). Safe to repeat (the provider call carries a fixed key, and a payment that is already paid stays paid).
+/// The browser's return is never proof by itself; only the provider's own answer to this server call changes the state.
+/// </summary>
+public sealed record ConfirmPaymentCommand(string Id) : ICommand<Result<IntentDto>>;
+
+public sealed class ConfirmPaymentHandler(IRepository<PaymentIntent> intents, IReadRepository<ProviderAccount> accounts, IRepository<AuditEntry> audit,
+    PaymentProviders providers, ISecretProtector secrets, ITenantContext tenant, IIntegrationEvents events, TimeProvider clock)
+    : ICommandHandler<ConfirmPaymentCommand, Result<IntentDto>>
+{
+    public async ValueTask<Result<IntentDto>> Handle(ConfirmPaymentCommand command, CancellationToken ct)
+    {
+        var intent = await intents.FirstOrDefaultAsync(new IntentByPublicIdSpec(command.Id), ct);
+        if (intent is null) return Result<IntentDto>.NotFound();
+        var attempt = intent.Attempts.LastOrDefault(a => a.State == AttemptState.Started && a.ProviderRef is not null);
+        if (intent.State != IntentState.AwaitingPayer || attempt is null) return IntentDto.From(intent); // nothing waiting
+
+        var provider = providers.Find(attempt.Provider);
+        var account = await accounts.FirstOrDefaultAsync(new AccountByProviderSpec(attempt.Provider), ct);
+        if (provider is null || account?.SecretProtected is null ||
+            !secrets.TryUnprotect(PaymentSupport.ScopeOf(tenant, account.Provider), account.SecretProtected, out var secret) || secret is null)
+            return Result<IntentDto>.Error("The payment provider is not set up.");
+
+        WebhookParse? report;
+        try { report = await provider.ConfirmAsync(new ConfirmRequest(attempt.ProviderRef!, $"{intent.PublicId}:attempt:{intent.Attempts.Count}"), secret, ct); }
+        catch (Exception e) when (e is HttpRequestException or TimeoutException)
+        {
+            return Result<IntentDto>.Unavailable("The payment provider did not answer; try again.");
+        }
+        if (report is not { Valid: true }) return IntentDto.From(intent); // no such step, or still waiting
+
+        var now = clock.GetUtcNow();
+        var outcome = report.Kind switch
+        {
+            WebhookKind.PaymentSucceeded => intent.ApplySucceeded(report.ProviderRef, report.AmountMinor, report.Currency, report.Code, now, report.TransactionRef),
+            WebhookKind.PaymentFailed => intent.ApplyFailed(report.ProviderRef, report.Code, now),
+            _ => ApplyOutcome.Ignored
+        };
+        if (outcome == ApplyOutcome.Applied)
+        {
+            if (report.Kind == WebhookKind.PaymentSucceeded) PaymentSupport.Publish(events, PaymentEvents.IntentPaid, intent, now);
+            else if (intent.State == IntentState.Failed) PaymentSupport.Publish(events, PaymentEvents.IntentFailed, intent, now);
+            await intents.UpdateAsync(intent, ct);
+        }
+        if (outcome == ApplyOutcome.Mismatch)
+            await audit.AddAsync(AuditEntry.Record("provider:" + attempt.Provider, "confirm.mismatch", intent.PublicId, report.Kind.ToString(), now), ct);
         return IntentDto.From(intent);
     }
 }
@@ -183,7 +239,7 @@ public sealed class ProcessWebhookHandler(IRepository<PaymentIntent> intents, IR
             !secrets.TryUnprotect(PaymentSupport.ScopeOf(tenant, account.Provider), account.SecretProtected, out var secret) || secret is null)
             return Result<string>.Unauthorized(); // same answer as a bad signature: nothing to learn
 
-        var parsed = provider.VerifyWebhook(command.RawBody, command.Headers, secret);
+        var parsed = await provider.VerifyWebhookAsync(command.RawBody, command.Headers, secret, ct);
         if (!parsed.Valid)
         {
             await audit.AddAsync(AuditEntry.Record("provider:" + command.Provider, "webhook.rejected", command.Provider, "signature or body not accepted", now), ct);

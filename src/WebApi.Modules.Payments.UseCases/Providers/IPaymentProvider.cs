@@ -12,9 +12,25 @@ public interface IPaymentProvider
 
     IReadOnlyList<string> Methods { get; }
 
+    /// <summary>The currencies this provider can take; null means any the module supports.</summary>
+    IReadOnlyList<string>? Currencies => null;
+
     Task<AttemptStart> CreateAttemptAsync(AttemptRequest request, string secret, CancellationToken ct);
 
     WebhookParse VerifyWebhook(string rawBody, IReadOnlyDictionary<string, string> headers, string secret);
+
+    /// <summary>
+    /// The same check as <see cref="VerifyWebhook"/> for a provider whose signature needs a call to the provider (PayPal). The
+    /// default uses the pure check. A failure to reach the provider throws (it is not a bad signature).
+    /// </summary>
+    ValueTask<WebhookParse> VerifyWebhookAsync(string rawBody, IReadOnlyDictionary<string, string> headers, string secret, CancellationToken ct) =>
+        ValueTask.FromResult(VerifyWebhook(rawBody, headers, secret));
+
+    /// <summary>
+    /// After the payer comes back: finish or read the payment at the provider (PayPal: capture the approved order). Null when the
+    /// provider has no such step. A result of kind Unknown means "not done yet".
+    /// </summary>
+    Task<WebhookParse?> ConfirmAsync(ConfirmRequest request, string secret, CancellationToken ct) => Task.FromResult<WebhookParse?>(null);
 
     Task<RefundOutcome> RefundAsync(RefundRequest request, string secret, CancellationToken ct);
 }
@@ -34,6 +50,8 @@ public sealed record WebhookParse(bool Valid, string EventId = "", WebhookKind K
 {
     public static WebhookParse Invalid { get; } = new(false);
 }
+
+public sealed record ConfirmRequest(string ProviderRef, string IdempotencyKey);
 
 public sealed record RefundRequest(string ProviderPaymentRef, long AmountMinor, string Currency, string IdempotencyKey, string Reason);
 

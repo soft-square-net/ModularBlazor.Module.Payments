@@ -156,6 +156,36 @@
         }
       }
     },
+    "/api/payments/intents/{id}/confirm": {
+      "post": {
+        "tags": [
+          "Payments"
+        ],
+        "operationId": "Payments_ConfirmPayment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/payments/intents/{id}/refunds": {
       "post": {
         "tags": [
@@ -330,6 +360,15 @@
           "Payments"
         ],
         "operationId": "Payments_ListMethods",
+        "parameters": [
+          {
+            "name": "currency",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",

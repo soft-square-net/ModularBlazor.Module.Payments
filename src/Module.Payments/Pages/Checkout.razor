@@ -112,6 +112,7 @@
   private IntentDto? _intent;
   private IReadOnlyList<MethodOption> _methods = [];
   private Timer? _poll;
+  private bool _confirmed;
 
   private AttemptDto? Pending =>
       _intent is { State: "AwaitingPayer" } ? _intent.Attempts.LastOrDefault(a => a.State == "Started") : null;
@@ -129,7 +130,16 @@
     await RunAsync(async () =>
     {
       _intent = await Api.GetIntentAsync(Id);
-      _methods = _intent.State is "Created" or "Failed" or "AwaitingPayer" ? await Api.ListMethodsAsync() : [];
+      // Only the methods whose provider can take this payment's currency (PayPal does not take EGP).
+      _methods = _intent.State is "Created" or "Failed" or "AwaitingPayer" ? await Api.ListMethodsAsync(_intent.Currency) : [];
+
+      // Back from the provider's page (PayPal appends PayerID): ask our server to finish the payment at the provider, once.
+      // The return in the address bar is never proof; only the server's own answer from the provider changes the state.
+      if (!_confirmed && Pending is { Provider: "paypal" } && Nav.Uri.Contains("PayerID=", StringComparison.Ordinal))
+      {
+        _confirmed = true;
+        _intent = await Api.ConfirmPaymentAsync(Id);
+      }
     }, toast: false);
   }
 
