@@ -8,7 +8,7 @@ using soft.square.net.WebApi.Modules.Payments.Infrastructure.Data;
 
 #nullable disable
 
-namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Migrations.Oracle
+namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Data.Migrations.Oracle
 {
     [DbContext(typeof(PaymentsDbContext))]
     partial class PaymentsDbContextModelSnapshot : ModelSnapshot
@@ -162,6 +162,10 @@ namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Migrations.Orac
                     b.Property<string>("ProviderRef")
                         .HasMaxLength(200)
                         .HasColumnType("NVARCHAR2(200)");
+
+                    b.Property<string>("ProviderTxnRef")
+                        .HasMaxLength(100)
+                        .HasColumnType("NVARCHAR2(100)");
 
                     b.Property<string>("RedirectUrl")
                         .HasMaxLength(1000)
@@ -433,6 +437,10 @@ namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Migrations.Orac
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
+
+                    b.Property<string>("DecidedBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("NVARCHAR2(128)");
 
                     b.Property<int?>("PaymentIntentId")
                         .HasColumnType("NUMBER(10)");

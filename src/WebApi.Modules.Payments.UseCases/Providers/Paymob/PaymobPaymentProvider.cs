@@ -14,7 +14,7 @@ namespace soft.square.net.WebApi.Modules.Payments.UseCases.Providers.Paymob;
 /// <para>
 /// Status: written from public integration guides, <b>not yet run against a Paymob sandbox</b>. Open points to confirm with a
 /// real sandbox callback: how a null field is rendered in the HMAC text, where <c>merchant_order_id</c> sits in the callback,
-/// and the refund endpoint (refunds are not implemented here yet; see <see cref="RefundAsync"/>).
+/// and the refund endpoints (see <see cref="RefundAsync"/>), all of which a sandbox must confirm.
 /// </para>
 /// </summary>
 public sealed class PaymobPaymentProvider(HttpClient http) : IPaymentProvider
@@ -90,7 +90,8 @@ public sealed class PaymobPaymentProvider(HttpClient http) : IPaymentProvider
             var eventId = $"{Text(obj, "id")}:{kind}";
             var providerRef = obj.TryGetProperty("order", out var order) && order.TryGetProperty("merchant_order_id", out var m) ? m.ToString() : "";
             return new WebhookParse(true, eventId, kind, providerRef, obj.TryGetProperty("amount_cents", out var a) && a.TryGetInt64(out var cents) ? cents : 0,
-                Text(obj, "currency"), obj.TryGetProperty("data", out var data) && data.TryGetProperty("txn_response_code", out var code) ? code.ToString() : null);
+                Text(obj, "currency"), obj.TryGetProperty("data", out var data) && data.TryGetProperty("txn_response_code", out var code) ? code.ToString() : null,
+                TransactionRef: Text(obj, "id") is { Length: > 0 } txn ? txn : null);
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
         {
@@ -98,9 +99,34 @@ public sealed class PaymobPaymentProvider(HttpClient http) : IPaymentProvider
         }
     }
 
-    /// <summary>Not implemented yet: Paymob's refund endpoint and the transaction id it needs are not confirmed (and the module does not store the transaction id). Reports "not completed", so nothing is marked refunded.</summary>
-    public Task<RefundOutcome> RefundAsync(RefundRequest request, string secret, CancellationToken ct) =>
-        Task.FromResult(new RefundOutcome(false, null, "not-supported-yet"));
+    /// <summary>
+    /// Refunds a paid transaction (full or part) with Paymob's legacy flow: exchange the account's API key for a short-lived
+    /// token, then ask for a refund of the transaction by id and amount. Without an API key in the account secret it
+    /// reports "not completed" (nothing is marked refunded). <b>Unverified against a sandbox</b>; a 5xx or timeout throws
+    /// <see cref="HttpRequestException"/> so the caller treats the outcome as unknown and never marks it failed.
+    /// </summary>
+    public async Task<RefundOutcome> RefundAsync(RefundRequest request, string secret, CancellationToken ct)
+    {
+        var s = PaymobSecret.Parse(secret);
+        if (s is null || string.IsNullOrEmpty(s.ApiKey) || !long.TryParse(request.ProviderPaymentRef, out var transactionId))
+            return new RefundOutcome(false, null, "not-supported-yet");
+
+        var baseUri = new Uri(s.BaseUrl.TrimEnd('/') + "/");
+        using var auth = await http.PostAsJsonAsync(new Uri(baseUri, "api/auth/tokens"), new { api_key = s.ApiKey }, ct);
+        if ((int)auth.StatusCode >= 500) throw new HttpRequestException($"Paymob answered {(int)auth.StatusCode}.");
+        if (!auth.IsSuccessStatusCode) return new RefundOutcome(false, null, "auth-refused");
+        using var authDoc = JsonDocument.Parse(await auth.Content.ReadAsStringAsync(ct));
+        var token = authDoc.RootElement.TryGetProperty("token", out var t) ? t.GetString() : null;
+        if (string.IsNullOrEmpty(token)) return new RefundOutcome(false, null, "auth-refused");
+
+        using var refund = await http.PostAsJsonAsync(new Uri(baseUri, "api/acceptance/void_refund/refund"),
+            new { auth_token = token, transaction_id = transactionId, amount_cents = request.AmountMinor }, ct);
+        if ((int)refund.StatusCode >= 500) throw new HttpRequestException($"Paymob answered {(int)refund.StatusCode}.");
+        if (!refund.IsSuccessStatusCode) return new RefundOutcome(false, null, $"refused-{(int)refund.StatusCode}");
+        using var doc = JsonDocument.Parse(await refund.Content.ReadAsStringAsync(ct));
+        var ok = !doc.RootElement.TryGetProperty("success", out var success) || success.ValueKind != JsonValueKind.False;
+        return ok ? new RefundOutcome(true, doc.RootElement.TryGetProperty("id", out var id) ? id.ToString() : null) : new RefundOutcome(false, null, "refused");
+    }
 
     /// <summary>Lowercase hex HMAC-SHA512 (Paymob's callback signature).</summary>
     public static string Hmac(string key, string text) =>
@@ -127,7 +153,7 @@ public sealed class PaymobPaymentProvider(HttpClient http) : IPaymentProvider
 
 /// <summary>What a tenant stores for a Paymob account, as one JSON secret. Never logged or returned.</summary>
 public sealed record PaymobSecret(string SecretKey, string PublicKey, string HmacSecret, Dictionary<string, int> Integrations, string NotificationUrl,
-    string BaseUrl = "https://accept.paymob.com")
+    string BaseUrl = "https://accept.paymob.com", string? ApiKey = null)
 {
     public static PaymobSecret? Parse(string json)
     {

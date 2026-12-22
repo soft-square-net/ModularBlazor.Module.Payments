@@ -57,16 +57,38 @@ public sealed class StartAttempt : IEndpoint
         (await sender.Send(new StartAttemptCommand(id, request.Method, request.ReturnUrl ?? $"/pay/{id}/result"), ct)).ToOkResult();
 }
 
-/// <summary>POST /intents/{id}/refunds: refund a paid payment, in full or part.</summary>
-public sealed class Refund : IEndpoint
+/// <summary>POST /intents/{id}/refunds: ask for a refund of a paid payment, in full or part. It waits for an approver.</summary>
+public sealed class RequestRefund : IEndpoint
 {
     public sealed record NewRefund(long AmountMinor, string Reason);
 
     public static RouteHandlerBuilder Map(IEndpointRouteBuilder g) =>
-        g.MapPost("/{id}/refunds", HandleAsync).RequirePermission(PaymentsPermissions.RefundApprove).WithName("Payments_Refund");
+        g.MapPost("/{id}/refunds", HandleAsync).RequirePermission(PaymentsPermissions.RefundRequest).WithName("Payments_RequestRefund");
 
     private static async Task<Results<Ok<IntentDto>, ProblemHttpResult>> HandleAsync(string id, NewRefund request, ISender sender, CancellationToken ct) =>
-        (await sender.Send(new RefundCommand(id, request.AmountMinor, request.Reason), ct)).ToOkResult();
+        (await sender.Send(new RequestRefundCommand(id, request.AmountMinor, request.Reason), ct)).ToOkResult();
+}
+
+/// <summary>POST /intents/{id}/refunds/{refundId}/approve: approve a requested refund (not your own) and send it to the provider.</summary>
+public sealed class ApproveRefund : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder g) =>
+        g.MapPost("/{id}/refunds/{refundId:int}/approve", HandleAsync).RequirePermission(PaymentsPermissions.RefundApprove).WithName("Payments_ApproveRefund");
+
+    private static async Task<Results<Ok<IntentDto>, ProblemHttpResult>> HandleAsync(string id, int refundId, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new ApproveRefundCommand(id, refundId), ct)).ToOkResult();
+}
+
+/// <summary>POST /intents/{id}/refunds/{refundId}/reject: turn a requested refund down.</summary>
+public sealed class RejectRefund : IEndpoint
+{
+    public sealed record Rejection(string? Reason);
+
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder g) =>
+        g.MapPost("/{id}/refunds/{refundId:int}/reject", HandleAsync).RequirePermission(PaymentsPermissions.RefundApprove).WithName("Payments_RejectRefund");
+
+    private static async Task<Results<Ok<IntentDto>, ProblemHttpResult>> HandleAsync(string id, int refundId, Rejection request, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new RejectRefundCommand(id, refundId, request.Reason), ct)).ToOkResult();
 }
 
 /// <summary>POST /intents/{id}/fake-report?succeed=true: development only (fake provider on), else 404.</summary>

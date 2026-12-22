@@ -192,21 +192,68 @@ public sealed class PaymentFlowTests : IDisposable
     }
 
     [Fact]
-    public async Task APartialRefundGoesThroughTheProviderAndCannotExceedWhatIsLeft()
+    public async Task ARefundWaitsForAnotherPersonAndOnlyThenGoesToTheProvider()
     {
         var (id, reference) = await StartedAsync();
         using (var s = For()) await s.Webhooks.Handle(Report(reference, "payment.succeeded", 10_000), Ct);
 
-        using var refunds = For();
-        var handler = new RefundHandler(refunds.Intents, refunds.Accounts, refunds.Audit, refunds.Providers, refunds.Secrets, refunds.TenantContext, refunds.Access, _events, _clock);
-        var first = await handler.Handle(new RefundCommand(id, 4_000, "damaged"), Ct);
-        first.IsSuccess.ShouldBeTrue();
-        first.Value.RefundedMinor.ShouldBe(4_000);
-        first.Value.Refunds.Single().State.ShouldBe("Completed");
+        // Admin asks; nothing is sent to the provider and nothing is refunded yet.
+        int refundId;
+        using (var ask = For())
+        {
+            var requested = await new RequestRefundHandler(ask.Intents, ask.Audit, ask.Access, _events, _clock).Handle(new RequestRefundCommand(id, 4_000, "damaged"), Ct);
+            requested.IsSuccess.ShouldBeTrue();
+            requested.Value.RefundedMinor.ShouldBe(0);
+            requested.Value.Refunds.Single().State.ShouldBe("Requested");
+            refundId = requested.Value.Refunds.Single().Id;
+        }
+        _events.Published.Count(e => e.Type == PaymentEvents.RefundRequested).ShouldBe(1);
 
-        await Should.ThrowAsync<DomainException>(async () => await handler.Handle(new RefundCommand(id, 6_001, "too much"), Ct));
-        (await refunds.Db.AuditEntries.AnyAsync(a => a.Action == "refund.completed", Ct)).ShouldBeTrue();
+        ApproveRefundHandler Approver(Scope x) => new(x.Intents, x.Accounts, x.Audit, x.Providers, x.Secrets, x.TenantContext, x.Access, _events, _clock);
+
+        // The requester cannot approve their own refund.
+        using (var self = For()) await Should.ThrowAsync<DomainException>(async () => await Approver(self).Handle(new ApproveRefundCommand(id, refundId), Ct));
+
+        // Someone else approves: it goes through the provider and completes.
+        using (var other = For().Signed("approver-2"))
+        {
+            var done = await Approver(other).Handle(new ApproveRefundCommand(id, refundId), Ct);
+            done.IsSuccess.ShouldBeTrue();
+            done.Value.RefundedMinor.ShouldBe(4_000);
+            done.Value.Refunds.Single().State.ShouldBe("Completed");
+            done.Value.Refunds.Single().DecidedBy.ShouldBe("approver-2");
+        }
         _events.Published.Count(e => e.Type == PaymentEvents.RefundCompleted).ShouldBe(1);
+
+        // More than what is left is refused at request time; a settled refund cannot be approved again.
+        using var more = For();
+        await Should.ThrowAsync<DomainException>(async () => await new RequestRefundHandler(more.Intents, more.Audit, more.Access, _events, _clock)
+            .Handle(new RequestRefundCommand(id, 6_001, "too much"), Ct));
+        using (var again = For().Signed("approver-3")) await Should.ThrowAsync<DomainException>(async () => await Approver(again).Handle(new ApproveRefundCommand(id, refundId), Ct));
+
+        using var audit = For();
+        foreach (var action in new[] { "refund.requested", "refund.approved", "refund.completed" })
+            (await audit.Db.AuditEntries.AnyAsync(a => a.Action == action, Ct)).ShouldBeTrue(action);
+    }
+
+    [Fact]
+    public async Task ARejectedRefundNeverReachesTheProviderAndFreesTheAmount()
+    {
+        var (id, reference) = await StartedAsync();
+        using (var s = For()) await s.Webhooks.Handle(Report(reference, "payment.succeeded", 10_000), Ct);
+        int refundId;
+        using (var ask = For())
+            refundId = (await new RequestRefundHandler(ask.Intents, ask.Audit, ask.Access, _events, _clock).Handle(new RequestRefundCommand(id, 10_000, "changed mind"), Ct)).Value.Refunds.Single().Id;
+
+        using var no = For().Signed("approver-2");
+        var rejected = await new RejectRefundHandler(no.Intents, no.Audit, no.Access, _clock).Handle(new RejectRefundCommand(id, refundId, "not eligible"), Ct);
+        rejected.Value.Refunds.Single().State.ShouldBe("Failed");
+        rejected.Value.RefundedMinor.ShouldBe(0);
+        _events.Published.Count(e => e.Type == PaymentEvents.RefundCompleted).ShouldBe(0);
+
+        // The whole amount can be asked for again.
+        using var ask2 = For();
+        (await new RequestRefundHandler(ask2.Intents, ask2.Audit, ask2.Access, _events, _clock).Handle(new RequestRefundCommand(id, 10_000, "again"), Ct)).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]

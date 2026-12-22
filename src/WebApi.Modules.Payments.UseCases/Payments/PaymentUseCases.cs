@@ -213,7 +213,7 @@ public sealed class ProcessWebhookHandler(IRepository<PaymentIntent> intents, IR
 
     private static ApplyOutcome Apply(PaymentIntent intent, WebhookParse report, DateTimeOffset now) => report.Kind switch
     {
-        WebhookKind.PaymentSucceeded => intent.ApplySucceeded(report.ProviderRef, report.AmountMinor, report.Currency, report.Code, now),
+        WebhookKind.PaymentSucceeded => intent.ApplySucceeded(report.ProviderRef, report.AmountMinor, report.Currency, report.Code, now, report.TransactionRef),
         WebhookKind.PaymentFailed => intent.ApplyFailed(report.ProviderRef, report.Code, now),
         _ => ApplyOutcome.Ignored // refund reports are handled with refund approval (T4)
     };
@@ -249,18 +249,45 @@ public sealed class SimulateFakePaymentHandler(IRepository<PaymentIntent> intent
 
 // ---- refund ----
 
-/// <summary>Refund a paid payment, fully or partly, at the provider. Needs the approve permission (an approval workflow comes in T4).</summary>
-public sealed record RefundCommand(string Id, long AmountMinor, string Reason) : ICommand<Result<IntentDto>>;
+/// <summary>
+/// Ask for a refund of a paid payment, in full or part. Nothing goes to the provider yet: the refund waits as
+/// <c>Requested</c> until someone else approves it (<see cref="ApproveRefundCommand"/>) or turns it down. The event
+/// <c>payments.refund-requested.v1</c> lets an approval workflow pick it up.
+/// </summary>
+public sealed record RequestRefundCommand(string Id, long AmountMinor, string Reason) : ICommand<Result<IntentDto>>;
 
-public sealed class RefundHandler(IRepository<PaymentIntent> intents, IReadRepository<ProviderAccount> accounts, IRepository<AuditEntry> audit,
-    PaymentProviders providers, ISecretProtector secrets, ITenantContext tenant, IAccessScopes access, IIntegrationEvents events, TimeProvider clock)
-    : ICommandHandler<RefundCommand, Result<IntentDto>>
+public sealed class RequestRefundHandler(IRepository<PaymentIntent> intents, IRepository<AuditEntry> audit, IAccessScopes access, IIntegrationEvents events, TimeProvider clock)
+    : ICommandHandler<RequestRefundCommand, Result<IntentDto>>
 {
-    public async ValueTask<Result<IntentDto>> Handle(RefundCommand command, CancellationToken ct)
+    public async ValueTask<Result<IntentDto>> Handle(RequestRefundCommand command, CancellationToken ct)
     {
         if (access.UserId is not { Length: > 0 } me) return Result<IntentDto>.Unauthorized("Sign in first.");
         var intent = await intents.FirstOrDefaultAsync(new IntentByPublicIdSpec(command.Id), ct);
         if (intent is null) return Result<IntentDto>.NotFound();
+        var now = clock.GetUtcNow();
+
+        var refund = intent.RequestRefund(command.AmountMinor, command.Reason, me, now); // 409 when more than is left
+        await intents.UpdateAsync(intent, ct);
+        events.Publish(PaymentEvents.RefundRequested, new RefundRequestedData(intent.PublicId, refund.Id, new PaymentSource(intent.SourceModule, intent.SourceKind, intent.SourceId),
+            refund.AmountMinor, intent.Currency, me, now), $"payment:{intent.PublicId}:refund:{refund.Id}");
+        await audit.AddAsync(AuditEntry.Record(me, "refund.requested", intent.PublicId, $"{refund.AmountMinor} {intent.Currency}: {command.Reason}", now), ct);
+        return IntentDto.From(intent);
+    }
+}
+
+/// <summary>Approve a requested refund (not your own) and send it to the provider.</summary>
+public sealed record ApproveRefundCommand(string Id, int RefundId) : ICommand<Result<IntentDto>>;
+
+public sealed class ApproveRefundHandler(IRepository<PaymentIntent> intents, IReadRepository<ProviderAccount> accounts, IRepository<AuditEntry> audit,
+    PaymentProviders providers, ISecretProtector secrets, ITenantContext tenant, IAccessScopes access, IIntegrationEvents events, TimeProvider clock)
+    : ICommandHandler<ApproveRefundCommand, Result<IntentDto>>
+{
+    public async ValueTask<Result<IntentDto>> Handle(ApproveRefundCommand command, CancellationToken ct)
+    {
+        if (access.UserId is not { Length: > 0 } me) return Result<IntentDto>.Unauthorized("Sign in first.");
+        var intent = await intents.FirstOrDefaultAsync(new IntentByPublicIdSpec(command.Id), ct);
+        var refund = intent?.Refunds.FirstOrDefault(r => r.Id == command.RefundId);
+        if (intent is null || refund is null) return Result<IntentDto>.NotFound();
         var now = clock.GetUtcNow();
 
         var paid = intent.Attempts.FirstOrDefault(a => a.State == AttemptState.Succeeded);
@@ -270,30 +297,54 @@ public sealed class RefundHandler(IRepository<PaymentIntent> intents, IReadRepos
             !secrets.TryUnprotect(PaymentSupport.ScopeOf(tenant, account.Provider), account.SecretProtected, out var secret) || secret is null)
             return Result<IntentDto>.Error("The payment's provider is not set up for refunds.");
 
-        var refund = intent.RequestRefund(command.AmountMinor, command.Reason, me, now); // 409 when more than is left
-        await intents.UpdateAsync(intent, ct); // saved first: the refund exists even if the provider call dies
+        intent.ApproveRefund(refund, me); // 409 for the requester, or when already settled
+        await intents.UpdateAsync(intent, ct); // saved first: the approval exists even if the provider call dies
+        await audit.AddAsync(AuditEntry.Record(me, "refund.approved", intent.PublicId, $"refund {refund.Id}", now), ct);
         RefundOutcome outcome;
         try
         {
-            outcome = await provider.RefundAsync(new RefundRequest(paid.ProviderRef, command.AmountMinor, intent.Currency,
-                $"{intent.PublicId}:refund:{refund.Id}", command.Reason), secret, ct);
+            // The same key on every retry of this refund: the provider must not refund twice.
+            outcome = await provider.RefundAsync(new RefundRequest(paid.ProviderTxnRef ?? paid.ProviderRef, refund.AmountMinor, intent.Currency,
+                $"{intent.PublicId}:refund:{refund.Id}", refund.Reason), secret, ct);
         }
         catch (Exception e) when (e is HttpRequestException or TimeoutException)
         {
-            // Outcome unknown: the refund stays Requested; a status check decides it later, and it is never sent twice with a new key.
-            await audit.AddAsync(AuditEntry.Record(me, "refund.unknown", intent.PublicId, $"{refund.AmountMinor}", now), ct);
-            return Result<IntentDto>.Unavailable("The provider did not answer. The refund is pending; do not repeat it.");
+            // Outcome unknown: the refund stays Requested and approved; approving again retries with the same key.
+            await audit.AddAsync(AuditEntry.Record(me, "refund.unknown", intent.PublicId, $"refund {refund.Id}", now), ct);
+            return Result<IntentDto>.Unavailable("The provider did not answer. The refund is pending; approve it again to retry.");
         }
 
         if (outcome.Completed)
         {
             intent.CompleteRefund(refund, outcome.ProviderRef, now);
             events.Publish(PaymentEvents.RefundCompleted, new RefundEventData(intent.PublicId, new PaymentSource(intent.SourceModule, intent.SourceKind, intent.SourceId),
-                refund.AmountMinor, intent.RefundedMinor, intent.Currency, now), $"payment:{intent.PublicId}");
+                refund.AmountMinor, intent.RefundedMinor, intent.Currency, now), $"payment:{intent.PublicId}:refund:{refund.Id}");
         }
         else intent.FailRefund(refund, now);
         await intents.UpdateAsync(intent, ct);
-        await audit.AddAsync(AuditEntry.Record(me, outcome.Completed ? "refund.completed" : "refund.failed", intent.PublicId, $"{refund.AmountMinor} {intent.Currency}: {command.Reason}", now), ct);
+        await audit.AddAsync(AuditEntry.Record(me, outcome.Completed ? "refund.completed" : "refund.failed", intent.PublicId,
+            $"{refund.AmountMinor} {intent.Currency}{(outcome.Code is null ? "" : " (" + outcome.Code + ")")}", now), ct);
+        return IntentDto.From(intent);
+    }
+}
+
+/// <summary>Turn a requested refund down. No provider call; the amount can be asked for again.</summary>
+public sealed record RejectRefundCommand(string Id, int RefundId, string? Reason) : ICommand<Result<IntentDto>>;
+
+public sealed class RejectRefundHandler(IRepository<PaymentIntent> intents, IRepository<AuditEntry> audit, IAccessScopes access, TimeProvider clock)
+    : ICommandHandler<RejectRefundCommand, Result<IntentDto>>
+{
+    public async ValueTask<Result<IntentDto>> Handle(RejectRefundCommand command, CancellationToken ct)
+    {
+        if (access.UserId is not { Length: > 0 } me) return Result<IntentDto>.Unauthorized("Sign in first.");
+        var intent = await intents.FirstOrDefaultAsync(new IntentByPublicIdSpec(command.Id), ct);
+        var refund = intent?.Refunds.FirstOrDefault(r => r.Id == command.RefundId);
+        if (intent is null || refund is null) return Result<IntentDto>.NotFound();
+        var now = clock.GetUtcNow();
+        intent.RejectRefund(refund, me, now);
+        await intents.UpdateAsync(intent, ct);
+        var why = command.Reason is { Length: > 0 } r ? (r.Length > 200 ? r[..200] : r) : "";
+        await audit.AddAsync(AuditEntry.Record(me, "refund.rejected", intent.PublicId, $"refund {refund.Id}: {why}", now), ct);
         return IntentDto.From(intent);
     }
 }

@@ -7,7 +7,7 @@ using soft.square.net.WebApi.Modules.Payments.Infrastructure.Data;
 
 #nullable disable
 
-namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Migrations.MySql
+namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Data.Migrations.MySql
 {
     [DbContext(typeof(PaymentsDbContext))]
     partial class PaymentsDbContextModelSnapshot : ModelSnapshot
@@ -155,6 +155,10 @@ namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Migrations.MySq
                     b.Property<string>("ProviderRef")
                         .HasMaxLength(200)
                         .HasColumnType("varchar(200)");
+
+                    b.Property<string>("ProviderTxnRef")
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
 
                     b.Property<string>("RedirectUrl")
                         .HasMaxLength(1000)
@@ -418,6 +422,10 @@ namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Migrations.MySq
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DecidedBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
 
                     b.Property<int?>("PaymentIntentId")
                         .HasColumnType("int");

@@ -67,6 +67,7 @@ public class PaymobProviderTests
         Assert.Equal(15000, r.AmountMinor);
         Assert.Equal("EGP", r.Currency);
         Assert.Equal("2556706:PaymentSucceeded", r.EventId);
+        Assert.Equal("2556706", r.TransactionRef);
     }
 
     [Fact]
@@ -142,11 +143,57 @@ public class PaymobProviderTests
             .CreateAttemptAsync(req with { Method = PaymentMethods.PayPal }, Secret(), TestContext.Current.CancellationToken));
     }
 
+    private static string SecretWithApiKey() => Secret().Replace("\"notificationUrl\"", "\"apiKey\":\"test_api_key\",\"notificationUrl\"");
+
+    [Fact]
+    public async Task Refund_gets_a_token_then_asks_for_the_refund_of_the_transaction()
+    {
+        var handler = new SequenceHandler([(HttpStatusCode.Created, """{"token":"tok_1"}"""), (HttpStatusCode.OK, """{"id":9001,"success":true}""")]);
+        var outcome = await new PaymobPaymentProvider(new HttpClient(handler)).RefundAsync(
+            new RefundRequest("2556706", 4000, "EGP", "pi_1:refund:1", "damaged"), SecretWithApiKey(), TestContext.Current.CancellationToken);
+
+        Assert.True(outcome.Completed);
+        Assert.Equal("9001", outcome.ProviderRef);
+        Assert.Equal("https://accept.paymob.com/api/auth/tokens", handler.Urls[0]);
+        Assert.Equal("https://accept.paymob.com/api/acceptance/void_refund/refund", handler.Urls[1]);
+        using var sent = JsonDocument.Parse(handler.Bodies[1]);
+        Assert.Equal("tok_1", sent.RootElement.GetProperty("auth_token").GetString());
+        Assert.Equal(2556706, sent.RootElement.GetProperty("transaction_id").GetInt64());
+        Assert.Equal(4000, sent.RootElement.GetProperty("amount_cents").GetInt64());
+    }
+
+    [Fact]
+    public async Task Refund_without_an_api_key_or_with_a_refusal_is_not_completed_and_a_server_error_is_unknown()
+    {
+        var req = new RefundRequest("2556706", 4000, "EGP", "k", "r");
+        var ct = TestContext.Current.CancellationToken;
+        Assert.False((await new PaymobPaymentProvider(new HttpClient(new StubHandler(HttpStatusCode.OK, "{}"))).RefundAsync(req, Secret(), ct)).Completed);
+        Assert.False((await new PaymobPaymentProvider(new HttpClient(new SequenceHandler([(HttpStatusCode.OK, """{"token":"t"}"""), (HttpStatusCode.BadRequest, "{}")])))
+            .RefundAsync(req, SecretWithApiKey(), ct)).Completed);
+        await Assert.ThrowsAsync<HttpRequestException>(() => new PaymobPaymentProvider(new HttpClient(new SequenceHandler([(HttpStatusCode.OK, """{"token":"t"}"""), (HttpStatusCode.BadGateway, "")])))
+            .RefundAsync(req, SecretWithApiKey(), ct));
+    }
+
     [Fact]
     public void The_secret_is_never_printed()
     {
         Assert.DoesNotContain("test_secret_key", PaymobSecret.Parse(Secret())!.ToString());
         Assert.DoesNotContain(Hmac, PaymobSecret.Parse(Secret())!.ToString());
+    }
+
+    private sealed class SequenceHandler((HttpStatusCode Status, string Json)[] answers) : HttpMessageHandler
+    {
+        private int _next;
+        public List<string> Urls { get; } = [];
+        public List<string> Bodies { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Urls.Add(request.RequestUri!.ToString());
+            Bodies.Add(request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct));
+            var (status, json) = answers[Math.Min(_next++, answers.Length - 1)];
+            return new HttpResponseMessage(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        }
     }
 
     private sealed class StubHandler(HttpStatusCode status, string json) : HttpMessageHandler

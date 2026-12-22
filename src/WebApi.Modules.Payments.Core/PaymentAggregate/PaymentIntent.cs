@@ -64,6 +64,8 @@ public sealed class PaymentAttempt : EntityBase<int>, ITenantOwned
     public string Method { get; private set; } = "";
     public AttemptState State { get; private set; }
     public string? ProviderRef { get; private set; }
+    /// <summary>The provider's own transaction id once paid (what a refund needs); null until a verified paid report says it.</summary>
+    public string? ProviderTxnRef { get; private set; }
     /// <summary>Where to send the payer (hosted page), when the provider uses a redirect.</summary>
     public string? RedirectUrl { get; private set; }
     /// <summary>The reference a payer takes to an outlet (Fawry style), when the provider uses vouchers.</summary>
@@ -85,6 +87,11 @@ public sealed class PaymentAttempt : EntityBase<int>, ITenantOwned
         UpdatedAt = now;
     }
 
+    internal void SetTransaction(string? txnRef)
+    {
+        if (!string.IsNullOrWhiteSpace(txnRef)) ProviderTxnRef = txnRef.Length > 100 ? txnRef[..100] : txnRef;
+    }
+
     internal void Move(AttemptState state, string? code, DateTimeOffset now)
     {
         State = state;
@@ -102,6 +109,8 @@ public sealed class Refund : EntityBase<int>, ITenantOwned
     public long AmountMinor { get; private set; }
     public string Reason { get; private set; } = "";
     public string RequestedBy { get; private set; } = "";
+    /// <summary>Who approved or rejected it: always someone other than the requester.</summary>
+    public string? DecidedBy { get; private set; }
     public RefundState State { get; private set; }
     public string? ProviderRef { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
@@ -109,6 +118,8 @@ public sealed class Refund : EntityBase<int>, ITenantOwned
 
     internal static Refund Request(long amountMinor, string reason, string by, DateTimeOffset now) =>
         new() { AmountMinor = amountMinor, Reason = reason, RequestedBy = by, State = RefundState.Requested, CreatedAt = now, UpdatedAt = now };
+
+    internal void Decide(string by) => DecidedBy = by;
 
     internal void Move(RefundState state, string? providerRef, DateTimeOffset now)
     {
@@ -233,7 +244,7 @@ public sealed class PaymentIntent : AggregateRoot<int>, ITenantOwned
     }
 
     /// <summary>Applies a provider's "paid" report for the attempt with <paramref name="providerRef"/>.</summary>
-    public ApplyOutcome ApplySucceeded(string providerRef, long amountMinor, string currency, string? code, DateTimeOffset now)
+    public ApplyOutcome ApplySucceeded(string providerRef, long amountMinor, string currency, string? code, DateTimeOffset now, string? transactionRef = null)
     {
         var attempt = _attempts.FirstOrDefault(a => a.ProviderRef == providerRef);
         if (attempt is null) return ApplyOutcome.UnknownAttempt;
@@ -243,6 +254,7 @@ public sealed class PaymentIntent : AggregateRoot<int>, ITenantOwned
 
         LatePayment = State == IntentState.Expired || ExpiresAt <= now;
         attempt.Move(AttemptState.Succeeded, code, now);
+        attempt.SetTransaction(transactionRef);
         State = IntentState.Succeeded;
         PaidAt = now;
         ReceiptNumber = $"R-{now.Year}-{Id:D6}";
@@ -295,6 +307,30 @@ public sealed class PaymentIntent : AggregateRoot<int>, ITenantOwned
         _refunds.Add(refund);
         Touch(now);
         return refund;
+    }
+
+    /// <summary>
+    /// Records who approved a requested refund. Four eyes: the requester never approves their own refund. Approving again
+    /// (a retry after the provider did not answer) keeps the first approver.
+    /// </summary>
+    public void ApproveRefund(Refund refund, string by)
+    {
+        if (!_refunds.Contains(refund)) throw new DomainException("This refund is not of this payment.");
+        if (refund.State != RefundState.Requested) throw new DomainException("This refund is already settled.");
+        if (string.IsNullOrWhiteSpace(by)) throw new DomainException("A refund is approved by someone.");
+        if (string.Equals(refund.RequestedBy, by, StringComparison.Ordinal)) throw new DomainException("A refund cannot be approved by the person who requested it.");
+        if (refund.DecidedBy is null) refund.Decide(by);
+    }
+
+    /// <summary>Turns a requested refund down: it becomes failed and frees its amount.</summary>
+    public void RejectRefund(Refund refund, string by, DateTimeOffset now)
+    {
+        if (!_refunds.Contains(refund)) throw new DomainException("This refund is not of this payment.");
+        if (refund.State != RefundState.Requested) throw new DomainException("This refund is already settled.");
+        if (string.IsNullOrWhiteSpace(by)) throw new DomainException("A refund is decided by someone.");
+        refund.Decide(by);
+        refund.Move(RefundState.Failed, null, now);
+        Touch(now);
     }
 
     public void CompleteRefund(Refund refund, string? providerRef, DateTimeOffset now)

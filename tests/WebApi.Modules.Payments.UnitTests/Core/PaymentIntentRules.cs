@@ -143,6 +143,26 @@ public class PaymentIntentRules
     }
 
     [Fact]
+    public void ARefundNeedsADifferentApproverAndTheTransactionIdIsKept()
+    {
+        var intent = WithAttempt(out _);
+        intent.ApplySucceeded("ref-1", 10_000, "EGP", null, Now, "txn-77");
+        intent.Attempts.Single().ProviderTxnRef.ShouldBe("txn-77");
+
+        var refund = intent.RequestRefund(1_000, "damaged", "admin", Now);
+        Should.Throw<DomainException>(() => intent.ApproveRefund(refund, "admin"));
+        intent.ApproveRefund(refund, "boss");
+        intent.ApproveRefund(refund, "boss2"); // a retry keeps the first approver
+        refund.DecidedBy.ShouldBe("boss");
+
+        intent.RejectRefund(intent.RequestRefund(500, "x", "admin", Now), "boss", Now);
+        Should.Throw<DomainException>(() => intent.ApproveRefund(refund, ""));
+        intent.CompleteRefund(refund, "rf", Now);
+        Should.Throw<DomainException>(() => intent.RejectRefund(refund, "boss", Now));
+        Should.Throw<DomainException>(() => intent.ApproveRefund(refund, "boss"));
+    }
+
+    [Fact]
     public void OnlyAPaidPaymentCanBeRefunded() =>
         Should.Throw<DomainException>(() => Make().RequestRefund(100, "x", "admin", Now));
 
