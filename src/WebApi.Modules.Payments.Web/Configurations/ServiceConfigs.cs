@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using soft.square.net.WebApi.Modules.Payments.Infrastructure;
 using soft.square.net.WebApi.Modules.Payments.UseCases.Providers;
 using soft.square.net.WebApi.Modules.Payments.UseCases.Providers.Fake;
+using soft.square.net.WebApi.Modules.Payments.UseCases.Providers.Paymob;
 
 namespace soft.square.net.WebApi.Modules.Payments.Web.Configurations;
 
@@ -20,6 +21,9 @@ public static class ServiceConfigs
         // Provider adapters: the fake one only when the setting turns it on (development and tests; no network, no real key).
         if (settings.GetValue<bool>("Payments:FakeProviderEnabled"))
             services.AddSingleton<IPaymentProvider, FakePaymentProvider>();
+        // Paymob (Egypt): always available as an adapter; it only works for a tenant that saved a Paymob account.
+        services.AddHttpClient<PaymobPaymentProvider>(c => c.Timeout = TimeSpan.FromSeconds(20));
+        services.AddTransient<IPaymentProvider>(sp => sp.GetRequiredService<PaymobPaymentProvider>());
         services.AddScoped<PaymentProviders>();
 
         services.AddMediatorSourceGen();
