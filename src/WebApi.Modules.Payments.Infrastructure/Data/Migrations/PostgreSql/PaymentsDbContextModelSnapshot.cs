@@ -8,7 +8,7 @@ using soft.square.net.WebApi.Modules.Payments.Infrastructure.Data;
 
 #nullable disable
 
-namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Migrations.PostgreSql
+namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Data.Migrations.PostgreSql
 {
     [DbContext(typeof(PaymentsDbContext))]
     partial class PaymentsDbContextModelSnapshot : ModelSnapshot
@@ -163,6 +163,10 @@ namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Migrations.Post
                     b.Property<string>("ProviderRef")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ProviderTxnRef")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<string>("RedirectUrl")
                         .HasMaxLength(1000)
@@ -434,6 +438,10 @@ namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Migrations.Post
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DecidedBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
 
                     b.Property<int?>("PaymentIntentId")
                         .HasColumnType("integer");

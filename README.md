@@ -38,12 +38,14 @@ and open the link of their payment (an unguessable id).
 | `GET /intents/{id}` | signed in | one payment by its public id (the payer's link); open payments past their time expire here |
 | `GET /methods` | signed in | the methods the payer can choose now |
 | `POST /intents/{id}/attempts` `{ method }` | signed in | start paying: a redirect or a voucher reference |
-| `POST /intents/{id}/refunds` `{ amountMinor, reason }` | `payments.refund.approve` | refund fully or partly |
+| `POST /intents/{id}/refunds` `{ amountMinor, reason }` | `payments.refund.request` | ask for a refund, fully or partly; it waits for an approver |
+| `POST /intents/{id}/refunds/{refundId}/approve` | `payments.refund.approve` | approve (never your own request) and send it to the provider; approving again retries with the same key |
+| `POST /intents/{id}/refunds/{refundId}/reject` `{ reason }` | `payments.refund.approve` | turn a request down; nothing is sent |
 | `GET /providers`, `PUT /providers/{provider}` | `payments.providers.manage` | provider accounts; the secret is write-only |
 | `POST /intents/{id}/fake-report?succeed=` | signed in | development only: the fake provider reports; 404 unless `Payments:FakeProviderEnabled` |
 
 Other modules ask for a payment with `PaymentRequest` (`Core/Contracts`) and fulfil the order when they hear
-`payments.intent-paid.v1` (also `intent-failed`, `intent-expired`, `refund-completed`), never from the browser's return.
+`payments.intent-paid.v1` (also `intent-failed`, `intent-expired`, `refund-requested`, `refund-completed`), never from the browser's return.
 Every call needs a signed-in caller in a tenant. Settings: `Payments:MaxPageSize`, `Payments:FakeProviderEnabled`.
 
 In the Blazor client: `/payments` is the staff page (list, detail, refund, providers) and `/payments/pay/{id}` is the payer's

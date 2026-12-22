@@ -30,7 +30,7 @@ public enum WebhookKind { Unknown, PaymentSucceeded, PaymentFailed, RefundComple
 
 /// <summary>A verified provider report. <see cref="Valid"/> false means the signature did not match (everything else is empty).</summary>
 public sealed record WebhookParse(bool Valid, string EventId = "", WebhookKind Kind = WebhookKind.Unknown, string ProviderRef = "",
-    long AmountMinor = 0, string Currency = "", string? Code = null)
+    long AmountMinor = 0, string Currency = "", string? Code = null, string? TransactionRef = null)
 {
     public static WebhookParse Invalid { get; } = new(false);
 }

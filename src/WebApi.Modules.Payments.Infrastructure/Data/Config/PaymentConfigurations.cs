@@ -62,6 +62,7 @@ public sealed class PaymentAttemptConfiguration : IEntityTypeConfiguration<Payme
         a.Property(x => x.Method).HasMaxLength(20);
         a.Property(x => x.State).HasConversion<string>().HasMaxLength(20);
         a.Property(x => x.ProviderRef).HasMaxLength(DataSchemaConstants.ProviderRefLength);
+        a.Property(x => x.ProviderTxnRef).HasMaxLength(100);
         a.Property(x => x.RedirectUrl).HasMaxLength(1000);
         a.Property(x => x.VoucherRef).HasMaxLength(100);
         a.Property(x => x.ProviderCode).HasMaxLength(64);
@@ -76,6 +77,7 @@ public sealed class RefundConfiguration : IEntityTypeConfiguration<Refund>
         r.ToTable("refunds");
         r.Property(x => x.Reason).HasMaxLength(PaymentIntent.TextLength);
         r.Property(x => x.RequestedBy).HasMaxLength(DataSchemaConstants.UserIdLength);
+        r.Property(x => x.DecidedBy).HasMaxLength(DataSchemaConstants.UserIdLength);
         r.Property(x => x.State).HasConversion<string>().HasMaxLength(20);
         r.Property(x => x.ProviderRef).HasMaxLength(DataSchemaConstants.ProviderRefLength);
     }

@@ -161,7 +161,7 @@
         "tags": [
           "Payments"
         ],
-        "operationId": "Payments_Refund",
+        "operationId": "Payments_RequestRefund",
         "parameters": [
           {
             "name": "id",
@@ -177,6 +177,96 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/NewRefund"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payments/intents/{id}/refunds/{refundId}/approve": {
+      "post": {
+        "tags": [
+          "Payments"
+        ],
+        "operationId": "Payments_ApproveRefund",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "refundId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payments/intents/{id}/refunds/{refundId}/reject": {
+      "post": {
+        "tags": [
+          "Payments"
+        ],
+        "operationId": "Payments_RejectRefund",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "refundId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rejection"
               }
             }
           },
@@ -847,7 +937,9 @@
           "amountMinor",
           "reason",
           "state",
-          "createdAt"
+          "createdAt",
+          "requestedBy",
+          "decidedBy"
         ],
         "type": "object",
         "properties": {
@@ -868,6 +960,29 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "requestedBy": {
+            "type": "string"
+          },
+          "decidedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "Rejection": {
+        "required": [
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       }

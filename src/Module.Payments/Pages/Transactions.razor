@@ -2,8 +2,8 @@
 @inherits PaymentsPageBase
 
 @*
-  Staff page: the tenant's payments (GET /api/payments/intents), one payment with its attempts and refunds, a refund form
-  (payments.refund.approve), and the provider accounts (payments.providers.manage; the secret is write-only).
+  Staff page: the tenant's payments (GET /api/payments/intents), one payment with its attempts and refunds, a refund request form
+  (payments.refund.request) with approve/reject (payments.refund.approve, never your own request), and the provider accounts (payments.providers.manage; the secret is write-only).
 *@
 
 <PageTitle>@L["Payments"]</PageTitle>
@@ -65,7 +65,17 @@
       @if (_open.ReceiptNumber is not null) { <p>@L["Receipt number"]: <bdi dir="ltr">@_open.ReceiptNumber</bdi></p> }
       <ul>
         @foreach (var a in _open.Attempts) { <li>@a.Provider · @a.Method · @a.State · @When(a.CreatedAt)</li> }
-        @foreach (var r in _open.Refunds) { <li>@L["Refund"] @Money(r.AmountMinor, _open.Currency) · @r.State · @r.Reason</li> }
+        @foreach (var r in _open.Refunds)
+        {
+          <li>
+            @L["Refund"] @Money(r.AmountMinor, _open.Currency) · @(r.State == "Requested" ? L["Waiting for approval"] : r.State) · @r.Reason
+            @if (r.State == "Requested")
+            {
+              <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" disabled="@Busy" @onclick="() => ApproveAsync(r.Id)">@L["Approve"]</button>
+              <button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small" disabled="@Busy" @onclick="() => RejectAsync(r.Id)">@L["Reject"]</button>
+            }
+          </li>
+        }
       </ul>
       @if (_open.State == "Succeeded" && _open.TotalMinor > _open.RefundedMinor)
       {
@@ -79,7 +89,7 @@
             <div class="mud-input-wrapper"><input id="pay-ref-reason" class="mud-input-slot" @bind="_refundReason" maxlength="500" required /></div>
           </div>
           <div class="mn-row-actions">
-            <button type="submit" class="mud-button-root mud-button-filled mud-button-error mud-button-medium" disabled="@Busy">@L["Refund"]</button>
+            <button type="submit" class="mud-button-root mud-button-filled mud-button-error mud-button-medium" disabled="@Busy">@L["Request refund"]</button>
             <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-medium" @onclick="() => _open = null">@L["Close"]</button>
           </div>
         </form>
@@ -135,9 +145,22 @@
 
   private Task OnKeyAsync(KeyboardEventArgs e, string id) => e.Key is "Enter" or " " ? OpenAsync(id) : Task.CompletedTask;
 
+  // A refund is asked for here and approved by someone else (the server refuses the requester's own approval).
   private Task RefundAsync() => RunAsync(async () =>
   {
-    _open = await Api.RefundAsync(_open!.Id, new NewRefund { AmountMinor = _refundMinor, Reason = _refundReason });
+    _open = await Api.RequestRefundAsync(_open!.Id, new NewRefund { AmountMinor = _refundMinor, Reason = _refundReason });
+    _page = await Api.ListIntentsAsync(_page?.Page ?? 1, 20, _state);
+  });
+
+  private Task ApproveAsync(int refundId) => RunAsync(async () =>
+  {
+    _open = await Api.ApproveRefundAsync(_open!.Id, refundId);
+    _page = await Api.ListIntentsAsync(_page?.Page ?? 1, 20, _state);
+  });
+
+  private Task RejectAsync(int refundId) => RunAsync(async () =>
+  {
+    _open = await Api.RejectRefundAsync(_open!.Id, refundId, new Rejection { Reason = null });
     _page = await Api.ListIntentsAsync(_page?.Page ?? 1, 20, _state);
   });
 

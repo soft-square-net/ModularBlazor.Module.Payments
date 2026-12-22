@@ -8,7 +8,7 @@ public sealed record LineDto(string Ref, string Name, int Quantity, long UnitPri
 /// <summary>An attempt as the payer sees it. The provider's own reference is not included.</summary>
 public sealed record AttemptDto(int Id, string Provider, string Method, string State, string? RedirectUrl, string? VoucherRef, DateTimeOffset? VoucherExpiresAt, DateTimeOffset CreatedAt);
 
-public sealed record RefundDto(int Id, long AmountMinor, string Reason, string State, DateTimeOffset CreatedAt);
+public sealed record RefundDto(int Id, long AmountMinor, string Reason, string State, DateTimeOffset CreatedAt, string RequestedBy, string? DecidedBy);
 
 public sealed record IntentDto(string Id, string State, string Currency, long SubtotalMinor, long TaxMinor, long TotalMinor, long RefundedMinor,
     DateTimeOffset ExpiresAt, DateTimeOffset CreatedAt, DateTimeOffset? PaidAt, string? ReceiptNumber, bool LatePayment,
@@ -20,7 +20,7 @@ public sealed record IntentDto(string Id, string State, string Currency, long Su
         new PaymentSource(i.SourceModule, i.SourceKind, i.SourceId),
         [.. i.Lines.Select(l => new LineDto(l.Ref, l.Name, l.Quantity, l.UnitPriceMinor, l.TaxRateBasisPoints, l.NetMinor, l.TaxMinor))],
         [.. i.Attempts.Select(a => new AttemptDto(a.Id, a.Provider, a.Method, a.State.ToString(), a.RedirectUrl, a.VoucherRef, a.VoucherExpiresAt, a.CreatedAt))],
-        [.. i.Refunds.Select(r => new RefundDto(r.Id, r.AmountMinor, r.Reason, r.State.ToString(), r.CreatedAt))]);
+        [.. i.Refunds.Select(r => new RefundDto(r.Id, r.AmountMinor, r.Reason, r.State.ToString(), r.CreatedAt, r.RequestedBy, r.DecidedBy))]);
 }
 
 public sealed record IntentSummaryDto(string Id, string State, string Currency, long TotalMinor, long RefundedMinor, string SourceModule, string SourceKind,

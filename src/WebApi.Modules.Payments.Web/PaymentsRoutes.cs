@@ -13,7 +13,9 @@ public sealed class PaymentsRoutes : ICarterModule
         ListIntents.Map(intents);
         GetIntent.Map(intents);
         StartAttempt.Map(intents);
-        Refund.Map(intents);
+        RequestRefund.Map(intents);
+        ApproveRefund.Map(intents);
+        RejectRefund.Map(intents);
         SimulateFake.Map(intents);
 
         var methods = app.MapGroup("/").WithTags("Payments").AddEndpointFilter<PaymentsProblemsFilter>();
