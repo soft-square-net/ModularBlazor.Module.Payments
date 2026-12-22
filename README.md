@@ -26,7 +26,7 @@ docs/          clean-architecture.md: layers, dependency rules, adding a feature
 ```
 
 The module's id, route prefix and database schema are `payments`. Permissions: `payments.read`, `payments.request`,
-`payments.refund.request`, `payments.refund.approve`, `payments.providers.manage`, `payments.reconcile`. A payer needs no permission: they sign in
+`payments.refund.request`, `payments.refund.approve`, `payments.providers.manage`, `payments.reconcile`, `payments.maintain`, `payments.pii.export`, `payments.pii.erase`. A payer needs no permission: they sign in
 and open the link of their payment (an unguessable id).
 
 ## The API (T1)
@@ -46,11 +46,14 @@ and open the link of their payment (an unguessable id).
 | `POST /reconciliation/runs` `{ provider, from, to, lines? }` | `payments.reconcile` | compare a provider's report for a window (max 31 days) with our payments; `lines` = an imported report (`providerRef, paid, amountMinor, currency`), omitted = ask the provider (only adapters that can list; none yet). Records differences, changes nothing |
 | `GET /reconciliation/differences?state=` | `payments.reconcile` | what runs found: paid only at the provider, paid only here, unknown at the provider, different amount |
 | `POST /reconciliation/differences/{id}/resolve` `{ note }` | `payments.reconcile` | close a difference with a note of what was done (audited) |
+| `POST /housekeeping/expire` | `payments.maintain` | close payments past their time (batch of 100; `more` true = call again), publishes `intent-expired`; safe to repeat, for a scheduler |
+| `GET /privacy/export?payerRef=` | `payments.pii.export` | the payments held for one payer reference (max 500); audited by fingerprint |
+| `POST /privacy/erase` `{ payerRef }` | `payments.pii.erase` | clear that payer reference from their payments; amounts, receipts, attempts and refunds stay; audited by fingerprint |
 | `POST /intents/{id}/fake-report?succeed=` | signed in | development only: the fake provider reports; 404 unless `Payments:FakeProviderEnabled` |
 
 Other modules ask for a payment with `PaymentRequest` (`Core/Contracts`) and fulfil the order when they hear
 `payments.intent-paid.v1` (also `intent-failed`, `intent-expired`, `refund-requested`, `refund-completed`), never from the browser's return.
-Every call needs a signed-in caller in a tenant. Settings: `Payments:MaxPageSize`, `Payments:FakeProviderEnabled`.
+Every call needs a signed-in caller in a tenant. The public routes (webhooks 120 per minute, starting or confirming a payment 30 per minute) are limited per caller address and payment, in each instance's memory (429 with `Retry-After`); behind a proxy the host must set the forwarded address. Settings: `Payments:MaxPageSize`, `Payments:FakeProviderEnabled`.
 
 In the Blazor client: `/payments` is the staff page (list, detail, refund, providers), `/payments/reconciliation` compares a report and reviews differences and `/payments/pay/{id}` is the payer's
 page (Arabic and English, right-to-left).

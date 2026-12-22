@@ -286,6 +286,18 @@ public sealed class PaymentIntent : AggregateRoot<int>, ITenantOwned
         return true;
     }
 
+    /// <summary>
+    /// Erase the payer's reference (personal data) and keep everything financial: amounts, lines, receipt, attempts and refunds
+    /// stay, because retention rules for money records outlive a payer's request. True when something was cleared.
+    /// </summary>
+    public bool AnonymizePayer(DateTimeOffset now)
+    {
+        if (PayerRef is null) return false;
+        PayerRef = null;
+        Touch(now);
+        return true;
+    }
+
     public void Cancel(DateTimeOffset now)
     {
         if (State == IntentState.Succeeded) throw new DomainException("A paid payment cannot be cancelled; refund it.");
