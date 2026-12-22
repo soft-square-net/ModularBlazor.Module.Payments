@@ -41,8 +41,8 @@ public sealed class ListMethods : IEndpoint
     public static RouteHandlerBuilder Map(IEndpointRouteBuilder g) =>
         g.MapGet("/methods", HandleAsync).WithName("Payments_ListMethods");
 
-    private static async Task<Results<Ok<IReadOnlyList<MethodOption>>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
-        (await sender.Send(new ListMethodsQuery(), ct)).ToOkResult();
+    private static async Task<Results<Ok<IReadOnlyList<MethodOption>>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct, string? currency = null) =>
+        (await sender.Send(new ListMethodsQuery(currency), ct)).ToOkResult();
 }
 
 /// <summary>POST /intents/{id}/attempts: start paying with a method; returns the payment with the attempt (redirect or voucher).</summary>
@@ -53,8 +53,27 @@ public sealed class StartAttempt : IEndpoint
     public static RouteHandlerBuilder Map(IEndpointRouteBuilder g) =>
         g.MapPost("/{id}/attempts", HandleAsync).WithName("Payments_StartAttempt");
 
-    private static async Task<Results<Ok<IntentDto>, ProblemHttpResult>> HandleAsync(string id, NewAttempt request, ISender sender, CancellationToken ct) =>
-        (await sender.Send(new StartAttemptCommand(id, request.Method, request.ReturnUrl ?? $"/pay/{id}/result"), ct)).ToOkResult();
+    private static async Task<Results<Ok<IntentDto>, ProblemHttpResult>> HandleAsync(string id, NewAttempt request, HttpRequest http, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new StartAttemptCommand(id, request.Method, SameOriginReturn(request.ReturnUrl, http, id)), ct)).ToOkResult();
+
+    /// <summary>The payer returns to this site only: another host in the return address is replaced by the payment's own page (no open redirect through a payment).</summary>
+    internal static string SameOriginReturn(string? returnUrl, HttpRequest http, string id)
+    {
+        var fallback = $"{http.Scheme}://{http.Host}/payments/pay/{id}/result";
+        if (string.IsNullOrWhiteSpace(returnUrl)) return fallback;
+        if (returnUrl.StartsWith('/') && !returnUrl.StartsWith("//", StringComparison.Ordinal)) return $"{http.Scheme}://{http.Host}{returnUrl}";
+        return Uri.TryCreate(returnUrl, UriKind.Absolute, out var u) && u.Authority.Equals(http.Host.ToString(), StringComparison.OrdinalIgnoreCase) && u.Scheme is "http" or "https" ? returnUrl : fallback;
+    }
+}
+
+/// <summary>POST /intents/{id}/confirm: the payer came back from the provider; finish or read the payment at the provider (idempotent).</summary>
+public sealed class ConfirmPayment : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder g) =>
+        g.MapPost("/{id}/confirm", HandleAsync).WithName("Payments_ConfirmPayment");
+
+    private static async Task<Results<Ok<IntentDto>, ProblemHttpResult>> HandleAsync(string id, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new ConfirmPaymentCommand(id), ct)).ToOkResult();
 }
 
 /// <summary>POST /intents/{id}/refunds: ask for a refund of a paid payment, in full or part. It waits for an approver.</summary>

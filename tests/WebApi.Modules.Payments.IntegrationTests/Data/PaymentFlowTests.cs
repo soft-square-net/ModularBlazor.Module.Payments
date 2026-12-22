@@ -256,6 +256,47 @@ public sealed class PaymentFlowTests : IDisposable
         (await new RequestRefundHandler(ask2.Intents, ask2.Audit, ask2.Access, _events, _clock).Handle(new RequestRefundCommand(id, 10_000, "again"), Ct)).IsSuccess.ShouldBeTrue();
     }
 
+    /// <summary>A provider that needs the "payer came back" step: the fake one, plus a confirm answer we choose.</summary>
+    private sealed class ConfirmingProvider(Func<string, WebhookParse?> answer) : IPaymentProvider
+    {
+        private readonly FakePaymentProvider _inner = new();
+        public string Key => _inner.Key;
+        public IReadOnlyList<string> Methods => _inner.Methods;
+        public Task<AttemptStart> CreateAttemptAsync(AttemptRequest request, string secret, CancellationToken ct) => _inner.CreateAttemptAsync(request, secret, ct);
+        public WebhookParse VerifyWebhook(string rawBody, IReadOnlyDictionary<string, string> headers, string secret) => _inner.VerifyWebhook(rawBody, headers, secret);
+        public Task<RefundOutcome> RefundAsync(RefundRequest request, string secret, CancellationToken ct) => _inner.RefundAsync(request, secret, ct);
+        public Task<WebhookParse?> ConfirmAsync(ConfirmRequest request, string secret, CancellationToken ct) => Task.FromResult(answer(request.ProviderRef));
+    }
+
+    [Fact]
+    public async Task ConfirmingAfterThePayerReturnsPaysThePaymentOnceAndKeepsTheTransactionId()
+    {
+        var (id, reference) = await StartedAsync();
+        var paid = new ConfirmingProvider(r => new WebhookParse(true, "", WebhookKind.PaymentSucceeded, r, 10_000, "EGP", "COMPLETED", "txn-1"));
+        var waiting = new ConfirmingProvider(r => new WebhookParse(true, "", WebhookKind.Unknown, r));
+
+        ConfirmPaymentHandler Confirmer(Scope x, IPaymentProvider p) => new(x.Intents, x.Accounts, x.Audit, new PaymentProviders([p]), x.Secrets, x.TenantContext, _events, _clock);
+
+        using (var s = For()) (await Confirmer(s, waiting).Handle(new ConfirmPaymentCommand(id), Ct)).Value.State.ShouldBe("AwaitingPayer"); // not approved yet
+        using (var s = For()) (await Confirmer(s, paid).Handle(new ConfirmPaymentCommand(id), Ct)).Value.State.ShouldBe("Succeeded");
+        using (var s = For()) (await Confirmer(s, paid).Handle(new ConfirmPaymentCommand(id), Ct)).Value.State.ShouldBe("Succeeded"); // repeat: no second payment
+
+        _events.Published.Count(e => e.Type == PaymentEvents.IntentPaid).ShouldBe(1);
+        using var read = For();
+        (await read.Intents.FirstOrDefaultAsync(new IntentByPublicIdSpec(id), Ct))!.Attempts.Single().ProviderTxnRef.ShouldBe("txn-1");
+    }
+
+    [Fact]
+    public async Task APaymentWithAnotherAmountFromTheProviderIsNotPaid()
+    {
+        var (id, _) = await StartedAsync();
+        var wrong = new ConfirmingProvider(r => new WebhookParse(true, "", WebhookKind.PaymentSucceeded, r, 1, "EGP", "COMPLETED", "txn-2"));
+        using var s = For();
+        var result = await new ConfirmPaymentHandler(s.Intents, s.Accounts, s.Audit, new PaymentProviders([wrong]), s.Secrets, s.TenantContext, _events, _clock).Handle(new ConfirmPaymentCommand(id), Ct);
+        result.Value.State.ShouldBe("AwaitingPayer");
+        (await s.Db.AuditEntries.AnyAsync(a => a.Action == "confirm.mismatch", Ct)).ShouldBeTrue();
+    }
+
     [Fact]
     public async Task APaymentExpiresWhenItsTimeIsOverAndTakesNoAttempt()
     {
