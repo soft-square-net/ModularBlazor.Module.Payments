@@ -26,7 +26,7 @@ docs/          clean-architecture.md: layers, dependency rules, adding a feature
 ```
 
 The module's id, route prefix and database schema are `payments`. Permissions: `payments.read`, `payments.request`,
-`payments.refund.request`, `payments.refund.approve`, `payments.providers.manage`. A payer needs no permission: they sign in
+`payments.refund.request`, `payments.refund.approve`, `payments.providers.manage`, `payments.reconcile`. A payer needs no permission: they sign in
 and open the link of their payment (an unguessable id).
 
 ## The API (T1)
@@ -43,13 +43,16 @@ and open the link of their payment (an unguessable id).
 | `POST /intents/{id}/refunds/{refundId}/approve` | `payments.refund.approve` | approve (never your own request) and send it to the provider; approving again retries with the same key |
 | `POST /intents/{id}/refunds/{refundId}/reject` `{ reason }` | `payments.refund.approve` | turn a request down; nothing is sent |
 | `GET /providers`, `PUT /providers/{provider}` | `payments.providers.manage` | provider accounts; the secret is write-only |
+| `POST /reconciliation/runs` `{ provider, from, to, lines? }` | `payments.reconcile` | compare a provider's report for a window (max 31 days) with our payments; `lines` = an imported report (`providerRef, paid, amountMinor, currency`), omitted = ask the provider (only adapters that can list; none yet). Records differences, changes nothing |
+| `GET /reconciliation/differences?state=` | `payments.reconcile` | what runs found: paid only at the provider, paid only here, unknown at the provider, different amount |
+| `POST /reconciliation/differences/{id}/resolve` `{ note }` | `payments.reconcile` | close a difference with a note of what was done (audited) |
 | `POST /intents/{id}/fake-report?succeed=` | signed in | development only: the fake provider reports; 404 unless `Payments:FakeProviderEnabled` |
 
 Other modules ask for a payment with `PaymentRequest` (`Core/Contracts`) and fulfil the order when they hear
 `payments.intent-paid.v1` (also `intent-failed`, `intent-expired`, `refund-requested`, `refund-completed`), never from the browser's return.
 Every call needs a signed-in caller in a tenant. Settings: `Payments:MaxPageSize`, `Payments:FakeProviderEnabled`.
 
-In the Blazor client: `/payments` is the staff page (list, detail, refund, providers) and `/payments/pay/{id}` is the payer's
+In the Blazor client: `/payments` is the staff page (list, detail, refund, providers), `/payments/reconciliation` compares a report and reviews differences and `/payments/pay/{id}` is the payer's
 page (Arabic and English, right-to-left).
 
 ## Building

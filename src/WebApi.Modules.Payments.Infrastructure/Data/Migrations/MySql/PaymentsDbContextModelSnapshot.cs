@@ -7,7 +7,7 @@ using soft.square.net.WebApi.Modules.Payments.Infrastructure.Data;
 
 #nullable disable
 
-namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Data.Migrations.MySql
+namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Migrations.MySql
 {
     [DbContext(typeof(PaymentsDbContext))]
     partial class PaymentsDbContextModelSnapshot : ModelSnapshot
@@ -409,6 +409,85 @@ namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("payments_provider_accounts", (string)null);
+                });
+
+            modelBuilder.Entity("soft.square.net.WebApi.Modules.Payments.Core.PaymentAggregate.ReconciliationDifference", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("DetectedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("DetectedBy")
+                        .IsRequired()
+                        .HasMaxLength(148)
+                        .HasColumnType("varchar(148)");
+
+                    b.Property<string>("IntentId")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<long?>("LocalAmountMinor")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("LocalCurrency")
+                        .HasMaxLength(3)
+                        .HasColumnType("varchar(3)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("varchar(300)");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("varchar(40)");
+
+                    b.Property<string>("ProviderRef")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<long?>("RemoteAmountMinor")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RemoteCurrency")
+                        .HasMaxLength(3)
+                        .HasColumnType("varchar(3)");
+
+                    b.Property<DateTime?>("ResolvedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("ResolvedBy")
+                        .HasMaxLength(128)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("State", "DetectedAt");
+
+                    b.HasIndex("Provider", "ProviderRef", "Kind");
+
+                    b.ToTable("payments_differences", (string)null);
                 });
 
             modelBuilder.Entity("soft.square.net.WebApi.Modules.Payments.Core.PaymentAggregate.Refund", b =>

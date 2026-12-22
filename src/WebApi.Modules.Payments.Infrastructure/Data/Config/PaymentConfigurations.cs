@@ -124,3 +124,23 @@ public sealed class AuditEntryConfiguration : IEntityTypeConfiguration<AuditEntr
         a.HasIndex(x => x.At);
     }
 }
+
+public sealed class ReconciliationDifferenceConfiguration : IEntityTypeConfiguration<ReconciliationDifference>
+{
+    public void Configure(EntityTypeBuilder<ReconciliationDifference> d)
+    {
+        d.ToTable("differences");
+        d.Property(x => x.Provider).HasMaxLength(ProviderAccount.KeyLength);
+        d.Property(x => x.Kind).HasConversion<string>().HasMaxLength(30);
+        d.Property(x => x.State).HasConversion<string>().HasMaxLength(20);
+        d.Property(x => x.ProviderRef).HasMaxLength(DataSchemaConstants.ProviderRefLength);
+        d.Property(x => x.IntentId).HasMaxLength(32);
+        d.Property(x => x.LocalCurrency).HasMaxLength(3);
+        d.Property(x => x.RemoteCurrency).HasMaxLength(3);
+        d.Property(x => x.DetectedBy).HasMaxLength(DataSchemaConstants.UserIdLength + 20);
+        d.Property(x => x.ResolvedBy).HasMaxLength(DataSchemaConstants.UserIdLength);
+        d.Property(x => x.Note).HasMaxLength(ReconciliationDifference.NoteLength);
+        d.HasIndex(x => new { x.State, x.DetectedAt });
+        d.HasIndex(x => new { x.Provider, x.ProviderRef, x.Kind });
+    }
+}

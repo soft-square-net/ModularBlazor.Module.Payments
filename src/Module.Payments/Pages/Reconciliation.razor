@@ -1,0 +1,191 @@
+@page "/payments/reconciliation"
+@inherits PaymentsPageBase
+
+@*
+  Staff page (payments.reconcile): compare a provider's report with our payments. The report is pasted as lines
+  "reference,paid,amountMinor,currency" (an import), or left empty when the provider can list its own payments.
+  The differences found are a list to review: nothing here changes a payment. A difference is closed with a note of what was done.
+*@
+
+<PageTitle>@L["Reconciliation"]</PageTitle>
+
+<div class="mud-container mn-page" dir="@Dir">
+  <header class="mn-header">
+    <div>
+      <h1 class="mud-typography mud-typography-h4">@L["Reconciliation"]</h1>
+      <p class="mud-typography mud-typography-body1 mn-muted">@L["Compare a provider's report with our payments. A difference is only recorded here for you to review; no payment is changed."]</p>
+    </div>
+  </header>
+
+  @if (Error is not null) { <p class="mud-typography mud-typography-body2 mn-error" role="alert">@Error</p> }
+
+  <section class="mud-paper mud-elevation-2 mn-card">
+    <h2 class="mud-typography mud-typography-h6">@L["Compare a report"]</h2>
+    <form class="mn-form" @onsubmit="RunAsync_" @onsubmit:preventDefault>
+      <div class="mud-input-control">
+        <label class="mud-input-label" for="rec-provider">@L["Provider"]</label>
+        <div class="mud-input-wrapper">
+          <select id="rec-provider" class="mud-input-slot" @bind="_provider">
+            @foreach (var a in _accounts) { <option value="@a.Provider">@a.Provider</option> }
+          </select>
+        </div>
+      </div>
+      <div class="mud-input-control">
+        <label class="mud-input-label" for="rec-from">@L["From"]</label>
+        <div class="mud-input-wrapper"><input id="rec-from" type="date" class="mud-input-slot" dir="ltr" @bind="_from" required /></div>
+      </div>
+      <div class="mud-input-control">
+        <label class="mud-input-label" for="rec-to">@L["Up to (not including)"]</label>
+        <div class="mud-input-wrapper"><input id="rec-to" type="date" class="mud-input-slot" dir="ltr" @bind="_to" required /></div>
+      </div>
+      <div class="mud-input-control">
+        <label class="mud-input-label" for="rec-lines">@L["Report lines: reference,paid,amount in minor units,currency (leave empty to ask the provider)"]</label>
+        <div class="mud-input-wrapper"><textarea id="rec-lines" class="mud-input-slot mn-body" dir="ltr" @bind="_lines" placeholder="ref_123,true,10000,EGP"></textarea></div>
+      </div>
+      <div class="mn-row-actions">
+        <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@(Busy || string.IsNullOrEmpty(_provider))">@L["Compare"]</button>
+      </div>
+    </form>
+    @if (_result is not null)
+    {
+      <p role="status">@L["Lines compared"]: @Digits(_result.Checked.ToString()) · @L["New differences"]: @Digits(_result.Found.ToString()) · @L["Already open"]: @Digits(_result.AlreadyOpen.ToString())</p>
+    }
+  </section>
+
+  <section class="mud-paper mud-elevation-2 mn-card">
+    <h2 class="mud-typography mud-typography-h6">@L["Differences"]</h2>
+    <div class="mud-input-control mn-inline">
+      <label class="mud-input-label" for="rec-state">@L["State"]</label>
+      <div class="mud-input-wrapper mud-input-wrapper--dense">
+        <select id="rec-state" class="mud-input-slot" @onchange="OnStateAsync">
+          <option value="Open" selected="@(_state == "Open")">@L["Open"]</option>
+          <option value="Resolved" selected="@(_state == "Resolved")">@L["Resolved"]</option>
+          <option value="" selected="@(_state == "")">@L["All"]</option>
+        </select>
+      </div>
+    </div>
+
+    @if (_page is { Items.Count: > 0 })
+    {
+      <table class="pay-lines">
+        <thead><tr><th>@L["Reference"]</th><th>@L["Kind"]</th><th class="pay-num">@L["Ours"]</th><th class="pay-num">@L["Provider's"]</th><th></th></tr></thead>
+        <tbody>
+        @foreach (var d in _page.Items)
+        {
+          <tr>
+            <td><bdi dir="ltr">@d.ProviderRef</bdi></td>
+            <td>@KindName(d.Kind)@(d.State == "Resolved" ? $" · {L["Resolved"]}" : "")</td>
+            <td class="pay-num">@(d.LocalAmountMinor is { } l ? Money(l, d.LocalCurrency ?? "") : "—")</td>
+            <td class="pay-num">@(d.RemoteAmountMinor is { } r ? Money(r, d.RemoteCurrency ?? "") : "—")</td>
+            <td>
+              @if (d.State == "Open")
+              {
+                <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" disabled="@Busy" @onclick="() => _resolving = d.Id">@L["Resolve"]</button>
+              }
+              else { <span class="mn-muted">@d.Note</span> }
+            </td>
+          </tr>
+          @if (_resolving == d.Id)
+          {
+            <tr><td colspan="5">
+              <form class="mn-form" @onsubmit="ResolveAsync" @onsubmit:preventDefault>
+                <div class="mud-input-control">
+                  <label class="mud-input-label" for="rec-note">@L["What was done about it"]</label>
+                  <div class="mud-input-wrapper"><input id="rec-note" class="mud-input-slot" @bind="_note" maxlength="300" required /></div>
+                </div>
+                <div class="mn-row-actions">
+                  <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@Busy">@L["Close the difference"]</button>
+                  <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-medium" @onclick="() => _resolving = null">@L["Cancel"]</button>
+                </div>
+              </form>
+            </td></tr>
+          }
+        }
+        </tbody>
+      </table>
+    }
+    else if (!Busy && Error is null)
+    {
+      <p class="mud-typography mud-typography-body1 mn-muted">@L["No differences."]</p>
+    }
+  </section>
+</div>
+
+@code {
+  private IReadOnlyList<ProviderAccountDto> _accounts = [];
+  private DifferencePage? _page;
+  private ReconcileResultDto? _result;
+  private string _provider = "";
+  private DateTime _from = DateTime.UtcNow.Date.AddDays(-1);
+  private DateTime _to = DateTime.UtcNow.Date.AddDays(1);
+  private string _lines = "";
+  private string _state = "Open";
+  private int? _resolving;
+  private string _note = "";
+
+  protected override async Task OnInitializedAsync()
+  {
+    await RunAsync(async () =>
+    {
+      _accounts = await Api.ListProvidersAsync();
+      _provider = _accounts.FirstOrDefault()?.Provider ?? "";
+      _page = await Api.ListDifferencesAsync(1, 50, _state is "" ? null : _state);
+    }, toast: false);
+  }
+
+  private Task OnStateAsync(ChangeEventArgs e)
+  {
+    _state = e.Value?.ToString() ?? "";
+    return RunAsync(async () => _page = await Api.ListDifferencesAsync(1, 50, _state is "" ? null : _state));
+  }
+
+  private async Task RunAsync_()
+  {
+    var lines = ParseLines(_lines, out var bad);
+    if (bad is not null) { Error = $"{L["This line is not understood"]}: {bad}"; return; }
+    await RunAsync(async () =>
+    {
+      _result = await Api.RunReconciliationAsync(new Run
+      {
+        Provider = _provider,
+        From = new DateTimeOffset(DateTime.SpecifyKind(_from, DateTimeKind.Utc)),
+        To = new DateTimeOffset(DateTime.SpecifyKind(_to, DateTimeKind.Utc)),
+        Lines = lines
+      });
+      _page = await Api.ListDifferencesAsync(1, 50, _state is "" ? null : _state);
+    });
+  }
+
+  private Task ResolveAsync() => RunAsync(async () =>
+  {
+    await Api.ResolveDifferenceAsync(_resolving!.Value, new Resolution { Note = _note });
+    _resolving = null;
+    _note = "";
+    _page = await Api.ListDifferencesAsync(1, 50, _state is "" ? null : _state);
+  });
+
+  /// <summary>"reference,paid,amount,currency" per line; null when nothing was pasted (the provider is asked instead).</summary>
+  private static List<Line>? ParseLines(string text, out string? bad)
+  {
+    bad = null;
+    if (string.IsNullOrWhiteSpace(text)) return null;
+    var lines = new List<Line>();
+    foreach (var raw in text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+    {
+      var parts = raw.Split(',', StringSplitOptions.TrimEntries);
+      if (parts.Length != 4 || !bool.TryParse(parts[1], out var paid) || !long.TryParse(parts[2], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var amount) || parts[3].Length != 3)
+        { bad = raw.Length > 60 ? raw[..60] : raw; return null; }
+      lines.Add(new Line { ProviderRef = parts[0], Paid = paid, AmountMinor = amount, Currency = parts[3] });
+    }
+    return lines;
+  }
+
+  private string KindName(string kind) => kind switch
+  {
+    "UnknownAtProvider" => L["Paid at the provider, not ours"],
+    "PaidOnlyAtProvider" => L["Paid at the provider, not here"],
+    "PaidOnlyHere" => L["Paid here, not at the provider"],
+    "AmountMismatch" => L["Different amount"],
+    _ => kind
+  };
+}

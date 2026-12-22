@@ -11,6 +11,7 @@ public static class PaymentsPermissions
     public const string RefundRequest = "payments.refund.request";
     public const string RefundApprove = "payments.refund.approve";
     public const string ProvidersManage = "payments.providers.manage";
+    public const string Reconcile = "payments.reconcile";
 
     public static IReadOnlyList<PermissionDefinition> All { get; } =
     [
@@ -18,6 +19,7 @@ public static class PaymentsPermissions
         new(Request, "Ask for a payment on behalf of the tenant (modules and staff)."),
         new(RefundRequest, "Ask for a refund of a paid payment."),
         new(RefundApprove, "Approve and send a refund to the provider."),
-        new(ProvidersManage, "Connect payment providers and set their secrets.")
+        new(ProvidersManage, "Connect payment providers and set their secrets."),
+        new(Reconcile, "Compare a provider's report with our payments and review the differences.")
     ];
 }
