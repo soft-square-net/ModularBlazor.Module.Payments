@@ -1,0 +1,154 @@
+@page "/payments"
+@inherits PaymentsPageBase
+
+@*
+  Staff page: the tenant's payments (GET /api/payments/intents), one payment with its attempts and refunds, a refund form
+  (payments.refund.approve), and the provider accounts (payments.providers.manage; the secret is write-only).
+*@
+
+<PageTitle>@L["Payments"]</PageTitle>
+
+<div class="mud-container mn-page" dir="@Dir">
+  <header class="mn-header">
+    <div>
+      <h1 class="mud-typography mud-typography-h4">@L["Payments"]</h1>
+      <p class="mud-typography mud-typography-body1 mn-muted">@L["Payments asked for by this organisation's modules. Reading needs payments.read."]</p>
+    </div>
+    <div class="mn-actions">
+      <div class="mud-input-control mn-inline">
+        <label class="mud-input-label" for="pay-state">@L["State"]</label>
+        <div class="mud-input-wrapper mud-input-wrapper--dense">
+          <select id="pay-state" class="mud-input-slot" @onchange="OnStateAsync">
+            <option value="">@L["All"]</option>
+            @foreach (var s in States) { <option value="@s" selected="@(_state == s)">@StateName(s)</option> }
+          </select>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  @if (Error is not null) { <p class="mud-typography mud-typography-body2 mn-error" role="alert">@Error</p> }
+
+  @if (_page is { Items.Count: > 0 })
+  {
+    <table class="pay-lines">
+      <thead><tr><th>@L["Date"]</th><th>@L["For"]</th><th>@L["State"]</th><th class="pay-num">@L["Amount"]</th></tr></thead>
+      <tbody>
+      @foreach (var item in _page.Items)
+      {
+        <tr class="pay-row" @onclick="() => OpenAsync(item.Id)" tabindex="0" @onkeydown="e => OnKeyAsync(e, item.Id)">
+          <td>@When(item.CreatedAt)</td>
+          <td><bdi dir="ltr">@item.SourceModule/@item.SourceKind/@item.SourceId</bdi></td>
+          <td>@StateName(item.State)@(item.LatePayment ? " ⚠" : "")</td>
+          <td class="pay-num">@Money(item.TotalMinor, item.Currency)</td>
+        </tr>
+      }
+      </tbody>
+    </table>
+    <div class="mn-pager">
+      <span class="mn-muted">@Digits($"{(_page.Page - 1) * _page.PageSize + 1}–{Math.Min(_page.Page * _page.PageSize, _page.Total)} / {_page.Total}")</span>
+      <button type="button" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" disabled="@(Busy || _page.Page <= 1)" @onclick="() => GoAsync(_page.Page - 1)">@L["Previous"]</button>
+      <button type="button" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" disabled="@(Busy || _page.Page * _page.PageSize >= _page.Total)" @onclick="() => GoAsync(_page.Page + 1)">@L["Next"]</button>
+    </div>
+  }
+  else if (!Busy && Error is null)
+  {
+    <p class="mud-typography mud-typography-body1 mn-muted">@L["No payments yet."]</p>
+  }
+
+  @if (_open is not null)
+  {
+    <section class="mud-paper mud-elevation-2 mn-card">
+      <h2 class="mud-typography mud-typography-h6">@L["Payment"] <bdi dir="ltr">@_open.Id[..8]</bdi> · @StateName(_open.State)</h2>
+      <p>@L["Total"]: @Money(_open.TotalMinor, _open.Currency) · @L["Refunded"]: @Money(_open.RefundedMinor, _open.Currency)</p>
+      @if (_open.LatePayment) { <p class="mn-error">@L["Paid after it had expired: please check it."]</p> }
+      @if (_open.ReceiptNumber is not null) { <p>@L["Receipt number"]: <bdi dir="ltr">@_open.ReceiptNumber</bdi></p> }
+      <ul>
+        @foreach (var a in _open.Attempts) { <li>@a.Provider · @a.Method · @a.State · @When(a.CreatedAt)</li> }
+        @foreach (var r in _open.Refunds) { <li>@L["Refund"] @Money(r.AmountMinor, _open.Currency) · @r.State · @r.Reason</li> }
+      </ul>
+      @if (_open.State == "Succeeded" && _open.TotalMinor > _open.RefundedMinor)
+      {
+        <form class="mn-form" @onsubmit="RefundAsync" @onsubmit:preventDefault>
+          <div class="mud-input-control">
+            <label class="mud-input-label" for="pay-ref-amount">@L["Refund amount (minor units, e.g. piasters)"]</label>
+            <div class="mud-input-wrapper"><input id="pay-ref-amount" type="number" class="mud-input-slot" dir="ltr" @bind="_refundMinor" min="1" max="@(_open.TotalMinor - _open.RefundedMinor)" /></div>
+          </div>
+          <div class="mud-input-control">
+            <label class="mud-input-label" for="pay-ref-reason">@L["Reason"]</label>
+            <div class="mud-input-wrapper"><input id="pay-ref-reason" class="mud-input-slot" @bind="_refundReason" maxlength="500" required /></div>
+          </div>
+          <div class="mn-row-actions">
+            <button type="submit" class="mud-button-root mud-button-filled mud-button-error mud-button-medium" disabled="@Busy">@L["Refund"]</button>
+            <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-medium" @onclick="() => _open = null">@L["Close"]</button>
+          </div>
+        </form>
+      }
+      else
+      {
+        <div class="mn-row-actions"><button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-medium" @onclick="() => _open = null">@L["Close"]</button></div>
+      }
+    </section>
+  }
+
+  <section class="mud-paper mud-elevation-2 mn-card">
+    <h2 class="mud-typography mud-typography-h6">@L["Payment providers"]</h2>
+    @foreach (var a in _accounts)
+    {
+      <p><strong>@a.Provider</strong> · @(a.Live ? L["Live"] : L["Sandbox"]) · @(a.Enabled ? L["Enabled"] : L["Disabled"]) · @string.Join(", ", a.Methods)
+         · @(a.HasSecret ? $"{L["Secret saved"]} …{a.SecretHint}" : L["No secret"])</p>
+    }
+    @if (_accounts.Count == 0) { <p class="mn-muted">@L["No provider is connected."]</p> }
+    <p class="mn-muted">@L["The secret is write-only: it can be replaced here but never shown again."]</p>
+  </section>
+</div>
+
+@code {
+  private static readonly string[] States = ["Created", "AwaitingPayer", "Succeeded", "Failed", "Expired", "Cancelled"];
+  private IntentPage? _page;
+  private IntentDto? _open;
+  private IReadOnlyList<ProviderAccountDto> _accounts = [];
+  private string? _state;
+  private long _refundMinor;
+  private string _refundReason = "";
+
+  protected override async Task OnInitializedAsync()
+  {
+    await GoAsync(1);
+    await RunAsync(async () => _accounts = await Api.ListProvidersAsync(), toast: false);
+  }
+
+  private Task GoAsync(int page) => RunAsync(async () => _page = await Api.ListIntentsAsync(page, 20, _state));
+
+  private Task OnStateAsync(ChangeEventArgs e)
+  {
+    _state = string.IsNullOrEmpty(e.Value?.ToString()) ? null : e.Value!.ToString();
+    return GoAsync(1);
+  }
+
+  private Task OpenAsync(string id) => RunAsync(async () =>
+  {
+    _open = await Api.GetIntentAsync(id);
+    _refundMinor = _open.TotalMinor - _open.RefundedMinor;
+    _refundReason = "";
+  });
+
+  private Task OnKeyAsync(KeyboardEventArgs e, string id) => e.Key is "Enter" or " " ? OpenAsync(id) : Task.CompletedTask;
+
+  private Task RefundAsync() => RunAsync(async () =>
+  {
+    _open = await Api.RefundAsync(_open!.Id, new NewRefund { AmountMinor = _refundMinor, Reason = _refundReason });
+    _page = await Api.ListIntentsAsync(_page?.Page ?? 1, 20, _state);
+  });
+
+  private string StateName(string state) => state switch
+  {
+    "Created" => L["New"],
+    "AwaitingPayer" => L["Waiting for payer"],
+    "Succeeded" => L["Paid"],
+    "Failed" => L["Failed"],
+    "Expired" => L["Expired"],
+    "Cancelled" => L["Cancelled"],
+    _ => state
+  };
+}

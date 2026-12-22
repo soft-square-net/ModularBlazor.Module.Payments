@@ -1,25 +1,25 @@
 using Carter;
-using Notes = soft.square.net.WebApi.Modules.Payments.Web.Notes;
+using soft.square.net.WebApi.Modules.Payments.Web.Payments;
 
 namespace soft.square.net.WebApi.Modules.Payments.Web;
 
-/// <summary>
-/// The module's route table, and its only Carter module (the runtime maps the Carter modules of the entry assembly,
-/// under <c>/api/payments</c>). Every endpoint is listed here once, in the order of the OpenAPI document. A new
-/// endpoint: add its file under the resource folder, then one line here.
-/// </summary>
 public sealed class PaymentsRoutes : ICarterModule
 {
     public void AddRoutes(IEndpointRouteBuilder app)
     {
         // Problem details for domain rules and lost races, on the module's own group (module code, unloads with it).
-        var notes = app.MapGroup("/notes").WithTags("Notes").AddEndpointFilter<PaymentsProblemsFilter>();
+        var intents = app.MapGroup("/intents").WithTags("Payments").AddEndpointFilter<PaymentsProblemsFilter>();
+        CreateIntent.Map(intents);
+        ListIntents.Map(intents);
+        GetIntent.Map(intents);
+        StartAttempt.Map(intents);
+        Refund.Map(intents);
+        SimulateFake.Map(intents);
 
-        Notes.List.Map(notes);
-        Notes.Search.Map(notes);
-        Notes.GetById.Map(notes);
-        Notes.Create.Map(notes);
-        Notes.Edit.Map(notes);
-        Notes.Delete.Map(notes);
+        var methods = app.MapGroup("/").WithTags("Payments").AddEndpointFilter<PaymentsProblemsFilter>();
+        ListMethods.Map(methods);
+
+        var providers = app.MapGroup("/providers").WithTags("Providers").AddEndpointFilter<PaymentsProblemsFilter>();
+        ProviderAccounts.Map(providers);
     }
 }

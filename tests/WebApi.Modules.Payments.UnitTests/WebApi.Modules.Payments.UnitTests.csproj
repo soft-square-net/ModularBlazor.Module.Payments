@@ -4,6 +4,8 @@
        platform's IAccessScopes / IGrantStore). No database, no host. -->
 
   <ItemGroup>
+    <!-- The client module's pure formatting code, compiled here so it is tested without a browser. -->
+    <Compile Include="..\..\src\Module.Payments\PaymentFormat.cs" Link="PaymentFormat.cs" />
     <ProjectReference Include="..\..\src\WebApi.Modules.Payments.Core\WebApi.Modules.Payments.Core.csproj" />
     <ProjectReference Include="..\..\src\WebApi.Modules.Payments.UseCases\WebApi.Modules.Payments.UseCases.csproj" />
   </ItemGroup>

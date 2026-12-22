@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using soft.square.net.WebApi.Modules.Payments.Infrastructure;
+using soft.square.net.WebApi.Modules.Payments.UseCases.Providers;
+using soft.square.net.WebApi.Modules.Payments.UseCases.Providers.Fake;
 
 namespace soft.square.net.WebApi.Modules.Payments.Web.Configurations;
 
@@ -15,7 +17,10 @@ public static class ServiceConfigs
         services.Configure<PaymentsOptions>(settings.GetSection("Payments"));
         services.AddInfrastructureServices();
 
-        // Services shared by several use cases go here (AddScoped<...>()); handlers themselves need no registration.
+        // Provider adapters: the fake one only when the setting turns it on (development and tests; no network, no real key).
+        if (settings.GetValue<bool>("Payments:FakeProviderEnabled"))
+            services.AddSingleton<IPaymentProvider, FakePaymentProvider>();
+        services.AddScoped<PaymentProviders>();
 
         services.AddMediatorSourceGen();
         return services;

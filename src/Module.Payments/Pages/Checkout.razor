@@ -1,0 +1,161 @@
+@page "/payments/pay/{Id}"
+@page "/payments/pay/{Id}/result"
+@inherits PaymentsPageBase
+@implements IDisposable
+
+@*
+  The payer's page: what they owe, the methods they can choose, and the result. Card details are never typed here: the
+  provider's own hosted page (a redirect) or a voucher reference takes over from the chosen method. While the payment
+  waits for the provider's report the page asks our API again every few seconds; the browser's return is never proof.
+*@
+
+<PageTitle>@L["Payment"]</PageTitle>
+
+<div class="mud-container pay-page" dir="@Dir">
+  @if (_intent is null)
+  {
+    @if (Error is not null) { <p class="mud-typography mud-typography-body2 mn-error" role="alert">@Error</p> }
+    else { <p class="mud-typography mud-typography-body1 mn-muted">@L["Loading…"]</p> }
+  }
+  else
+  {
+    <section class="mud-paper mud-elevation-2 mn-card" aria-live="polite">
+      <h1 class="mud-typography mud-typography-h5">@L["Payment"]</h1>
+      @if (Description() is { Length: > 0 } description) { <p class="mud-typography mud-typography-body1">@description</p> }
+
+      <table class="pay-lines">
+        <thead><tr><th>@L["Item"]</th><th>@L["Quantity"]</th><th class="pay-num">@L["Amount"]</th></tr></thead>
+        <tbody>
+        @foreach (var line in _intent.Lines)
+        {
+          <tr><td>@line.Name</td><td>@Digits(line.Quantity.ToString())</td><td class="pay-num">@Money(line.NetMinor, _intent.Currency)</td></tr>
+        }
+        </tbody>
+        <tfoot>
+          @if (_intent.TaxMinor > 0)
+          {
+            <tr><td colspan="2">@L["Tax"]</td><td class="pay-num">@Money(_intent.TaxMinor, _intent.Currency)</td></tr>
+          }
+          <tr class="pay-total"><td colspan="2">@L["Total"]</td><td class="pay-num">@Money(_intent.TotalMinor, _intent.Currency)</td></tr>
+        </tfoot>
+      </table>
+    </section>
+
+    @if (Error is not null) { <p class="mud-typography mud-typography-body2 mn-error" role="alert">@Error</p> }
+
+    @switch (_intent.State)
+    {
+      case "Succeeded":
+        <section class="mud-paper mud-elevation-2 mn-card pay-ok" role="status">
+          <h2 class="mud-typography mud-typography-h6">@L["Payment received. Thank you."]</h2>
+          <p>@L["Receipt number"]: <bdi dir="ltr">@_intent.ReceiptNumber</bdi></p>
+          <p class="mn-muted">@When(_intent.PaidAt)</p>
+          @if (_intent.RefundedMinor > 0) { <p>@L["Refunded"]: @Money(_intent.RefundedMinor, _intent.Currency)</p> }
+        </section>
+        break;
+      case "Expired":
+        <p class="mud-typography mud-typography-body1 mn-error" role="status">@L["This payment has expired. Please ask for a new one."]</p>
+        break;
+      case "Cancelled":
+        <p class="mud-typography mud-typography-body1 mn-error" role="status">@L["This payment was cancelled."]</p>
+        break;
+      default:
+        @if (Pending is { } pending)
+        {
+          <section class="mud-paper mud-elevation-2 mn-card" role="status">
+            @if (pending.VoucherRef is not null)
+            {
+              <h2 class="mud-typography mud-typography-h6">@L["Pay at any outlet with this reference"]</h2>
+              <p class="pay-voucher"><bdi dir="ltr">@pending.VoucherRef</bdi></p>
+              <p class="mn-muted">@L["Valid until"] @When(pending.VoucherExpiresAt)</p>
+            }
+            else if (pending.RedirectUrl is not null)
+            {
+              <h2 class="mud-typography mud-typography-h6">@L["Continue to the payment page"]</h2>
+              <p><a class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" href="@pending.RedirectUrl">@L["Pay now"]</a></p>
+            }
+            <p class="mn-muted">@L["We are waiting for the payment to be confirmed. This page updates by itself."]</p>
+            @if (pending.Provider == "fake")
+            {
+              <div class="mn-row-actions" data-test-only="true">
+                <button type="button" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="() => SimulateAsync(true)" disabled="@Busy">@L["Test: report success"]</button>
+                <button type="button" class="mud-button-root mud-button-outlined mud-button-error mud-button-medium" @onclick="() => SimulateAsync(false)" disabled="@Busy">@L["Test: report failure"]</button>
+              </div>
+            }
+          </section>
+        }
+        else
+        {
+          @if (_intent.State == "Failed") { <p class="mud-typography mud-typography-body1 mn-error" role="status">@L["The payment did not go through. You can try again."]</p> }
+          <section class="mud-paper mud-elevation-2 mn-card">
+            <h2 class="mud-typography mud-typography-h6">@L["Choose how to pay"]</h2>
+            @if (_methods.Count == 0)
+            {
+              <p class="mn-muted">@L["No payment method is available right now."]</p>
+            }
+            <div class="mn-row-actions">
+              @foreach (var method in _methods.Select(m => m.Method).Distinct())
+              {
+                <button type="button" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="() => StartAsync(method)" disabled="@Busy">@MethodName(method)</button>
+              }
+            </div>
+          </section>
+        }
+        break;
+    }
+  }
+</div>
+
+@code {
+  [Parameter] public string Id { get; set; } = "";
+
+  private IntentDto? _intent;
+  private IReadOnlyList<MethodOption> _methods = [];
+  private Timer? _poll;
+
+  private AttemptDto? Pending =>
+      _intent is { State: "AwaitingPayer" } ? _intent.Attempts.LastOrDefault(a => a.State == "Started") : null;
+
+  protected override async Task OnParametersSetAsync()
+  {
+    await LoadAsync();
+    _poll?.Dispose();
+    // While we wait for the provider's report, ask our API again every 3 seconds (a bounded, cheap read).
+    _poll = new Timer(_ => _ = InvokeAsync(PollAsync), null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
+  }
+
+  private async Task LoadAsync()
+  {
+    await RunAsync(async () =>
+    {
+      _intent = await Api.GetIntentAsync(Id);
+      _methods = _intent.State is "Created" or "Failed" or "AwaitingPayer" ? await Api.ListMethodsAsync() : [];
+    }, toast: false);
+  }
+
+  private async Task PollAsync()
+  {
+    if (_intent is null || _intent.State is not "AwaitingPayer") return;
+    try { _intent = await Api.GetIntentAsync(Id); StateHasChanged(); }
+    catch (Exception) { /* a missed poll is fine: the next one asks again */ }
+  }
+
+  private Task StartAsync(string method) => RunAsync(async () =>
+      _intent = await Api.StartAttemptAsync(Id, new NewAttempt { Method = method, ReturnUrl = Nav.Uri }));
+
+  private Task SimulateAsync(bool succeed) => RunAsync(async () => _intent = await Api.FakeReportAsync(Id, succeed));
+
+  private string? Description() => IsArabic ? _intent?.DescriptionAr ?? _intent?.DescriptionEn : _intent?.DescriptionEn ?? _intent?.DescriptionAr;
+
+  private string MethodName(string method) => method switch
+  {
+    "card" => L["Credit or debit card"],
+    "meeza" => L["Meeza"],
+    "fawry" => L["Fawry (pay at an outlet)"],
+    "paypal" => L["PayPal"],
+    "bank" => L["Online bank payment"],
+    _ => method
+  };
+
+  public void Dispose() => _poll?.Dispose();
+}

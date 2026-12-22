@@ -13,3 +13,14 @@
 .mn-body { min-height: 8em; resize: vertical; font: inherit; }
 .mn-row-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .mn-pager { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: flex-end; margin-top: 12px; }
+
+/* Payments pages. Logical properties only (inline-start/end), so right-to-left needs no second set of rules. */
+.pay-page { max-inline-size: 760px; margin-inline: auto; padding-block: 8px 32px; }
+.pay-lines { inline-size: 100%; border-collapse: collapse; }
+.pay-lines th, .pay-lines td { padding-block: 8px; padding-inline: 8px; text-align: start; border-block-end: 1px solid var(--mud-palette-lines-default); }
+.pay-lines .pay-num { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pay-total td { font-weight: 600; border-block-end: 0; }
+.pay-row { cursor: pointer; }
+.pay-row:hover, .pay-row:focus-visible { background: var(--mud-palette-action-default-hover); outline: none; }
+.pay-voucher { font-size: 2rem; letter-spacing: .08em; font-variant-numeric: tabular-nums; margin-block: 8px; }
+.pay-ok { border-inline-start: 4px solid var(--mud-palette-success); }
