@@ -12,6 +12,9 @@ public static class PaymentsPermissions
     public const string RefundApprove = "payments.refund.approve";
     public const string ProvidersManage = "payments.providers.manage";
     public const string Reconcile = "payments.reconcile";
+    public const string Maintain = "payments.maintain";
+    public const string PiiExport = "payments.pii.export";
+    public const string PiiErase = "payments.pii.erase";
 
     public static IReadOnlyList<PermissionDefinition> All { get; } =
     [
@@ -20,6 +23,9 @@ public static class PaymentsPermissions
         new(RefundRequest, "Ask for a refund of a paid payment."),
         new(RefundApprove, "Approve and send a refund to the provider."),
         new(ProvidersManage, "Connect payment providers and set their secrets."),
-        new(Reconcile, "Compare a provider's report with our payments and review the differences.")
+        new(Reconcile, "Compare a provider's report with our payments and review the differences."),
+        new(Maintain, "Run housekeeping: close payments that ran out of time."),
+        new(PiiExport, "Export the payments held for one payer reference."),
+        new(PiiErase, "Erase one payer's personal reference from their payments (the money records stay).")
     ];
 }

@@ -505,6 +505,87 @@
         }
       }
     },
+    "/api/payments/housekeeping/expire": {
+      "post": {
+        "tags": [
+          "Housekeeping"
+        ],
+        "operationId": "Payments_ExpireStale",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SweepResultDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payments/privacy/export": {
+      "get": {
+        "tags": [
+          "Privacy"
+        ],
+        "operationId": "Payments_ExportPayer",
+        "parameters": [
+          {
+            "name": "payerRef",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayerExportDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payments/privacy/erase": {
+      "post": {
+        "tags": [
+          "Privacy"
+        ],
+        "operationId": "Payments_ErasePayer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Erasure"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/payments/providers/{provider}": {
       "put": {
         "tags": [
@@ -769,6 +850,17 @@
           "total": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "Erasure": {
+        "required": [
+          "payerRef"
+        ],
+        "type": "object",
+        "properties": {
+          "payerRef": {
+            "type": "string"
           }
         }
       },
@@ -1086,6 +1178,24 @@
           }
         }
       },
+      "PayerExportDto": {
+        "required": [
+          "payerRef",
+          "payments"
+        ],
+        "type": "object",
+        "properties": {
+          "payerRef": {
+            "type": "string"
+          },
+          "payments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntentSummaryDto"
+            }
+          }
+        }
+      },
       "PaymentLineRequest": {
         "required": [
           "ref",
@@ -1352,6 +1462,22 @@
             }
           }
         }
+      },
+      "SweepResultDto": {
+        "required": [
+          "expired",
+          "more"
+        ],
+        "type": "object",
+        "properties": {
+          "expired": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "more": {
+            "type": "boolean"
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -1389,6 +1515,12 @@
     },
     {
       "name": "Reconciliation"
+    },
+    {
+      "name": "Housekeeping"
+    },
+    {
+      "name": "Privacy"
     },
     {
       "name": "Providers"

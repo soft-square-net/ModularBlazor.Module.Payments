@@ -75,3 +75,18 @@ public sealed class IntentsByProviderRefsSpec : Specification<PaymentIntent>
     public IntentsByProviderRefsSpec(string provider, IReadOnlyCollection<string> refs) =>
         Query.Where(i => i.Attempts.Any(a => a.Provider == provider && a.ProviderRef != null && refs.Contains(a.ProviderRef))).Include(i => i.Attempts);
 }
+
+/// <summary>Open payments past their time, oldest first, a batch at a time (the sweep).</summary>
+public sealed class ExpirableIntentsSpec : Specification<PaymentIntent>
+{
+    public ExpirableIntentsSpec(DateTimeOffset now, int take) =>
+        Query.Where(i => (i.State == IntentState.Created || i.State == IntentState.AwaitingPayer || i.State == IntentState.Failed) && i.ExpiresAt <= now)
+            .OrderBy(i => i.ExpiresAt).Include(i => i.Attempts).Take(take);
+}
+
+/// <summary>Everything one payer reference is on (the export and the erase of their personal data).</summary>
+public sealed class IntentsByPayerSpec : Specification<PaymentIntent>
+{
+    public IntentsByPayerSpec(string payerRef, int take) =>
+        Query.Where(i => i.PayerRef == payerRef).OrderByDescending(i => i.CreatedAt).Take(take);
+}

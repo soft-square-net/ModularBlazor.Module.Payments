@@ -82,6 +82,8 @@ public sealed class PaymentFlowTests : IDisposable
         public EfRepository<AuditEntry> Audit => new(Db);
         public EfRepository<ReconciliationDifference> Differences => new(Db);
 
+        public ExpireStalePaymentsHandler Sweeper => new(Intents, Audit, Access, events, clock);
+
         public ReconcileHandler Reconciler => new(Intents, Accounts, Differences, Audit, Providers, Secrets, TenantContext, Access, clock);
 
         public Scope Signed(string user = "admin-1") { Access.UserId.Returns(user); return this; }
@@ -440,5 +442,58 @@ public sealed class PaymentFlowTests : IDisposable
 
         using var globex = For("globex");
         (await globex.Db.Differences.CountAsync(Ct)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task TheSweepExpiresPaymentsPastTheirTimeOnceAndPublishesOneEventEach()
+    {
+        var (open, _) = await StartedAsync(key: "k-open");
+        using (var s = For())
+        {
+            await s.CreateAsync("k-fresh", 100, "99");
+        }
+        _clock.Now += TimeSpan.FromDays(3);
+        using (var s = For()) // a payment made after the jump is not expired
+            await s.CreateAsync("k-late", 100, "100");
+
+        using (var s = For()) (await s.Sweeper.Handle(new ExpireStalePaymentsCommand(), Ct)).Value.ShouldBe(new SweepResultDto(2, false));
+        using (var s = For()) (await s.Sweeper.Handle(new ExpireStalePaymentsCommand(), Ct)).Value.ShouldBe(new SweepResultDto(0, false));
+
+        using var read = For();
+        (await read.Db.Intents.CountAsync(i => i.State == IntentState.Expired, Ct)).ShouldBe(2);
+        (await read.Db.Intents.CountAsync(i => i.State == IntentState.Created, Ct)).ShouldBe(1);
+        _events.Published.Count(e => e.Type == PaymentEvents.IntentExpired).ShouldBe(2);
+        (await read.Db.AuditEntries.CountAsync(a => a.Action == "sweep.expired", Ct)).ShouldBe(1);
+        (await new GetIntentHandler(read.Intents, _events, _clock).Handle(new GetIntentQuery(open), Ct)).Value.State.ShouldBe("Expired");
+    }
+
+    [Fact]
+    public async Task ErasingAPayerClearsTheirReferenceButKeepsTheMoneyRecordsAndAuditsOnlyAFingerprint()
+    {
+        using (var s = For())
+        {
+            await new CreateIntentHandler(s.Intents, s.Access, _clock).Handle(new CreateIntentCommand(new PaymentRequest(
+                new PaymentSource("realestate", "deposit", "7"), "EGP", [new PaymentLineRequest("L1", "Deposit", 1, 10_000, 0)], "k-payer", PayerRef: "user-ahmed@example.test")), Ct);
+            await new CreateIntentHandler(s.Intents, s.Access, _clock).Handle(new CreateIntentCommand(new PaymentRequest(
+                new PaymentSource("realestate", "deposit", "8"), "EGP", [new PaymentLineRequest("L1", "Deposit", 1, 5_000, 0)], "k-other", PayerRef: "someone-else")), Ct);
+        }
+
+        using (var s = For())
+        {
+            var export = (await new ExportPayerDataHandler(s.Intents, s.Audit, s.Access, _clock).Handle(new ExportPayerDataQuery("user-ahmed@example.test"), Ct)).Value;
+            export.Payments.Count.ShouldBe(1);
+        }
+        using (var s = For())
+            (await new ErasePayerDataHandler(s.Intents, s.Audit, s.Access, _clock).Handle(new ErasePayerDataCommand("user-ahmed@example.test"), Ct)).Value.ShouldBe(1);
+
+        using var read = For();
+        var intents = await read.Db.Intents.OrderBy(i => i.Id).ToListAsync(Ct);
+        intents[0].PayerRef.ShouldBeNull();
+        intents[0].TotalMinor.ShouldBe(10_000);       // the money record stays
+        intents[1].PayerRef.ShouldBe("someone-else"); // another payer untouched
+        var audit = await read.Db.AuditEntries.Where(a => a.Action.StartsWith("pii.")).ToListAsync(Ct);
+        audit.Count.ShouldBe(2);
+        audit.ShouldAllBe(a => !a.Subject.Contains("ahmed") && !a.Detail.Contains("ahmed"));
+        (await new ExportPayerDataHandler(read.Intents, read.Audit, read.Access, _clock).Handle(new ExportPayerDataQuery("user-ahmed@example.test"), Ct)).Value.Payments.ShouldBeEmpty();
     }
 }
