@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Components;
+using System.Globalization;
 using Microsoft.AspNetCore.Components.WebAssembly.Authentication;
+using Microsoft.Extensions.Localization;
 using soft.square.net.ModularBlazor.Abstractions;
 using soft.square.net.ModularBlazor.Abstractions.MudTail;
 using soft.square.net.WebApi.Modules.Payments.Client;
@@ -15,6 +17,23 @@ public abstract class PaymentsPageBase : ComponentBase
     [Inject] protected IHttpClientFactory HttpClients { get; set; } = default!;
     [Inject] protected MudTailRuntime MudTail { get; set; } = default!;
     [Inject] protected NavigationManager Nav { get; set; } = default!;
+    [Inject] protected IStringLocalizerFactory Texts { get; set; } = default!;
+
+    private IStringLocalizer? _l;
+
+    /// <summary>This module's texts: its embedded i18n/{culture}.json (ar.json, en.json). Keys are the English source texts.</summary>
+    protected IStringLocalizer L => _l ??= Texts.Create(GetType());
+
+    /// <summary>Right-to-left for Arabic (and other RTL cultures): the page container sets <c>dir</c> from this.</summary>
+    protected string Dir => CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? "rtl" : "ltr";
+
+    protected bool IsArabic => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar";
+
+    /// <summary>An amount for people: minor units to two decimals, the currency's Arabic or English name, Arabic-Indic digits in Arabic.</summary>
+    protected string Money(long minor, string currency) => PaymentFormat.Money(minor, currency, IsArabic);
+
+    /// <summary>Digits only (counts, dates) in the page's digit style.</summary>
+    protected string Digits(string text) => PaymentFormat.Digits(text, IsArabic);
 
     /// <summary>The module's routes (/api/payments/...) reach the pool that runs the module through the gateway.</summary>
     protected PaymentsClient Api => new(HttpClients.CreateClient(HttpClientNames.WebApi));
@@ -57,7 +76,7 @@ public abstract class PaymentsPageBase : ComponentBase
     protected static string Describe(Exception ex) => ex switch
     {
         PaymentsApiException { StatusCode: 400 } api when Mentions(api, "tenant") =>
-            "400: no tenant. Notes belong to a tenant: sign in to one (your organisation) to use them.",
+            "400: no tenant. Payments belong to a tenant: sign in to one (your organisation) to use them.",
         PaymentsApiException { StatusCode: 401 } => "401: the gateway did not accept the access token. Sign in again.",
         PaymentsApiException { StatusCode: 403 } api =>
             $"403: {ProblemDetail(api) ?? "your account lacks the permission for this (payments.* in this tenant)."}",
@@ -89,5 +108,5 @@ public abstract class PaymentsPageBase : ComponentBase
     private static string? FirstLine(string? text)
         => string.IsNullOrWhiteSpace(text) ? null : text.Split('\n', 2)[0].Trim();
 
-    protected static string When(DateTimeOffset? at) => at?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "";
+    protected string When(DateTimeOffset? at) => at is null ? "" : Digits(at.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
 }

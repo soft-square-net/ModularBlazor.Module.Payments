@@ -1,0 +1,264 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using soft.square.net.WebApi.Contracts.Messaging;
+using soft.square.net.WebApi.Contracts.Security;
+using soft.square.net.WebApi.Contracts.Tenancy;
+using soft.square.net.WebApi.Data;
+using soft.square.net.WebApi.Modules.Payments.Core.Contracts;
+using soft.square.net.WebApi.Modules.Payments.Core.PaymentAggregate;
+using soft.square.net.WebApi.Modules.Payments.Infrastructure.Data;
+using soft.square.net.WebApi.Modules.Payments.UseCases;
+using soft.square.net.WebApi.Modules.Payments.UseCases.Payments;
+using soft.square.net.WebApi.Modules.Payments.UseCases.Providers;
+using soft.square.net.WebApi.Modules.Payments.UseCases.Providers.Fake;
+
+namespace soft.square.net.WebApi.Modules.Payments.IntegrationTests.Data;
+
+/// <summary>
+/// The whole payment path on a real (SQLite) database through the platform's repositories and the real handlers, with the
+/// fake provider: create, pay by a signed report, replay, forged report, refund, tenants apart. No network, test secrets only.
+/// </summary>
+public sealed class PaymentFlowTests : IDisposable
+{
+    private const string FakeSecret = "test-only-secret-not-a-credential";
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    private readonly PaymentsDatabase _database = new();
+    private readonly Clock _clock = new();
+    private readonly Events _events = new();
+
+    public void Dispose() => _database.Dispose();
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 12, 22, 9, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class Events : IIntegrationEvents
+    {
+        public List<(string Type, object Data)> Published { get; } = [];
+
+        public IntegrationEnvelope Publish(string type, object data, string subject, string? unitPath = null, string? orgId = null)
+        {
+            Published.Add((type, data));
+            return new IntegrationEnvelope(Guid.NewGuid(), type, "t", subject, DateTimeOffset.UtcNow, "c", "payments", default);
+        }
+    }
+
+    /// <summary>A reversible stand-in: "protects" by tagging the scope, so another tenant or purpose cannot read it.</summary>
+    private sealed class TestProtector : ISecretProtector
+    {
+        public string Protect(SecretScope scope, string secret) => $"p|{scope.Purpose}|{scope.TenantId}|{scope.Subject}|{secret}";
+
+        public string Unprotect(SecretScope scope, string protectedValue) =>
+            TryUnprotect(scope, protectedValue, out var s) ? s! : throw new System.Security.Cryptography.CryptographicException();
+
+        public bool TryUnprotect(SecretScope scope, string protectedValue, out string? secret)
+        {
+            var prefix = $"p|{scope.Purpose}|{scope.TenantId}|{scope.Subject}|";
+            secret = protectedValue.StartsWith(prefix, StringComparison.Ordinal) ? protectedValue[prefix.Length..] : null;
+            return secret is not null;
+        }
+    }
+
+    private sealed class TestTenantContext(string id) : ITenantContext
+    {
+        public TenantInfo? Tenant { get; } = new(id, id, TenantStatus.Active, [], "", "");
+        public string? ResolvedBy => "test";
+    }
+
+    /// <summary>Everything one request would get for one tenant.</summary>
+    private sealed class Scope(PaymentsDatabase database, string tenantId, Clock clock, Events events) : IDisposable
+    {
+        public readonly PaymentsDbContext Db = database.For(tenantId);
+        public readonly ITenantContext TenantContext = new TestTenantContext(tenantId);
+        public readonly ISecretProtector Secrets = new TestProtector();
+        public readonly IAccessScopes Access = Substitute.For<IAccessScopes>();
+        public readonly PaymentProviders Providers = new([new FakePaymentProvider()]);
+
+        public EfRepository<PaymentIntent> Intents => new(Db);
+        public EfRepository<ProviderAccount> Accounts => new(Db);
+        public EfRepository<WebhookEvent> Inbox => new(Db);
+        public EfRepository<AuditEntry> Audit => new(Db);
+
+        public Scope Signed(string user = "admin-1") { Access.UserId.Returns(user); return this; }
+
+        public async Task<IntentDto> CreateAsync(string key = "key-1", long unit = 10_000, string sourceId = "42") =>
+            (await new CreateIntentHandler(Intents, Access, clock).Handle(new CreateIntentCommand(new PaymentRequest(
+                new PaymentSource("realestate", "deposit", sourceId), "EGP", [new PaymentLineRequest("L1", "Deposit", 1, unit, 0)], key)), Ct)).Value;
+
+        public async Task SetUpFakeAsync() =>
+            (await new PutProviderAccountHandler(Accounts, Audit, Providers, Secrets, TenantContext, Access, clock)
+                .Handle(new PutProviderAccountCommand("fake", false, true, ["card", "meeza", "fawry"], FakeSecret), Ct)).IsSuccess.ShouldBeTrue();
+
+        public async Task<IntentDto> StartAsync(string id, string method = "card") =>
+            (await new StartAttemptHandler(Intents, Accounts, Providers, Secrets, TenantContext, events, clock)
+                .Handle(new StartAttemptCommand(id, method, "/back"), Ct)).Value;
+
+        public ProcessWebhookHandler Webhooks => new(Intents, Accounts, Inbox, Audit, Providers, Secrets, TenantContext, events, clock);
+
+        public void Dispose() => Db.Dispose();
+    }
+
+    private Scope For(string tenant = "acme") => new Scope(_database, tenant, _clock, _events).Signed();
+
+    private static ProcessWebhookCommand Report(string providerRef, string type, long amount, string eventId = "evt-1", string secret = FakeSecret, string currency = "EGP")
+    {
+        var body = FakePaymentProvider.Body(eventId, type, providerRef, amount, currency);
+        return new ProcessWebhookCommand("fake", body, new Dictionary<string, string> { [FakePaymentProvider.SignatureHeader] = FakePaymentProvider.Sign(secret, body) });
+    }
+
+    private async Task<(string Id, string Ref)> StartedAsync(string tenant = "acme", string key = "key-1")
+    {
+        using var s = For(tenant);
+        await s.SetUpFakeAsync();
+        var intent = await s.CreateAsync(key);
+        var started = await s.StartAsync(intent.Id);
+        // The provider's own reference is not in the DTO, so read it from the stored attempt.
+        using var read = For(tenant);
+        var attempt = (await read.Intents.FirstOrDefaultAsync(new IntentByPublicIdSpec(intent.Id), Ct))!.Attempts.Single();
+        started.State.ShouldBe("AwaitingPayer");
+        return (intent.Id, attempt.ProviderRef!);
+    }
+
+    [Fact]
+    public async Task ASignedReportPaysThePaymentOnceAndPublishesOneEvent()
+    {
+        var (id, reference) = await StartedAsync();
+
+        using (var s = For())
+            (await s.Webhooks.Handle(Report(reference, "payment.succeeded", 10_000), Ct)).Value.ShouldBe("Applied");
+
+        using var read = For();
+        var paid = (await new GetIntentHandler(read.Intents, _events, _clock).Handle(new GetIntentQuery(id), Ct)).Value;
+        paid.State.ShouldBe("Succeeded");
+        paid.ReceiptNumber.ShouldStartWith("R-2026-");
+        _events.Published.Count(e => e.Type == PaymentEvents.IntentPaid).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ReplayingTheSameReportChangesNothingAndPublishesNothingMore()
+    {
+        var (_, reference) = await StartedAsync();
+        using (var s = For()) await s.Webhooks.Handle(Report(reference, "payment.succeeded", 10_000), Ct);
+
+        using var again = For();
+        (await again.Webhooks.Handle(Report(reference, "payment.succeeded", 10_000), Ct)).Value.ShouldBe("Duplicate");
+
+        _events.Published.Count(e => e.Type == PaymentEvents.IntentPaid).ShouldBe(1);
+        using var check = For();
+        (await check.Db.WebhookEvents.CountAsync(Ct)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AReportSignedWithAnotherSecretIsRefusedAndAudited()
+    {
+        var (id, reference) = await StartedAsync();
+
+        using (var s = For())
+        {
+            var result = await s.Webhooks.Handle(Report(reference, "payment.succeeded", 10_000, secret: "attacker-guess"), Ct);
+            result.Status.ShouldBe(Ardalis.Result.ResultStatus.Unauthorized);
+        }
+
+        using var read = For();
+        (await new GetIntentHandler(read.Intents, _events, _clock).Handle(new GetIntentQuery(id), Ct)).Value.State.ShouldBe("AwaitingPayer");
+        (await read.Db.AuditEntries.AnyAsync(a => a.Action == "webhook.rejected", Ct)).ShouldBeTrue();
+        _events.Published.ShouldNotContain(e => e.Type == PaymentEvents.IntentPaid);
+    }
+
+    [Fact]
+    public async Task AWrongAmountIsAMismatchNotAPayment()
+    {
+        var (id, reference) = await StartedAsync();
+        using (var s = For()) (await s.Webhooks.Handle(Report(reference, "payment.succeeded", 1), Ct)).Value.ShouldBe("Mismatch");
+
+        using var read = For();
+        (await new GetIntentHandler(read.Intents, _events, _clock).Handle(new GetIntentQuery(id), Ct)).Value.State.ShouldBe("AwaitingPayer");
+    }
+
+    [Fact]
+    public async Task TheSameRequestKeyReturnsTheSamePaymentAndADifferentRequestIsAConflict()
+    {
+        using var s = For();
+        var a = await s.CreateAsync("key-9", 5_000);
+        var b = await s.CreateAsync("key-9", 5_000);
+        b.Id.ShouldBe(a.Id);
+
+        var other = await new CreateIntentHandler(s.Intents, s.Access, _clock).Handle(new CreateIntentCommand(new PaymentRequest(
+            new PaymentSource("realestate", "deposit", "42"), "EGP", [new PaymentLineRequest("L1", "Deposit", 1, 6_000, 0)], "key-9")), Ct);
+        other.Status.ShouldBe(Ardalis.Result.ResultStatus.Conflict);
+        (await s.Db.Intents.CountAsync(Ct)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task APartialRefundGoesThroughTheProviderAndCannotExceedWhatIsLeft()
+    {
+        var (id, reference) = await StartedAsync();
+        using (var s = For()) await s.Webhooks.Handle(Report(reference, "payment.succeeded", 10_000), Ct);
+
+        using var refunds = For();
+        var handler = new RefundHandler(refunds.Intents, refunds.Accounts, refunds.Audit, refunds.Providers, refunds.Secrets, refunds.TenantContext, refunds.Access, _events, _clock);
+        var first = await handler.Handle(new RefundCommand(id, 4_000, "damaged"), Ct);
+        first.IsSuccess.ShouldBeTrue();
+        first.Value.RefundedMinor.ShouldBe(4_000);
+        first.Value.Refunds.Single().State.ShouldBe("Completed");
+
+        await Should.ThrowAsync<DomainException>(async () => await handler.Handle(new RefundCommand(id, 6_001, "too much"), Ct));
+        (await refunds.Db.AuditEntries.AnyAsync(a => a.Action == "refund.completed", Ct)).ShouldBeTrue();
+        _events.Published.Count(e => e.Type == PaymentEvents.RefundCompleted).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task APaymentExpiresWhenItsTimeIsOverAndTakesNoAttempt()
+    {
+        string id;
+        using (var s = For()) { await s.SetUpFakeAsync(); id = (await s.CreateAsync()).Id; }
+        _clock.Now = _clock.Now.AddHours(1);
+
+        using var late = For();
+        var result = await new StartAttemptHandler(late.Intents, late.Accounts, late.Providers, late.Secrets, late.TenantContext, _events, _clock)
+            .Handle(new StartAttemptCommand(id, "card", "/back"), Ct);
+
+        result.Status.ShouldBe(Ardalis.Result.ResultStatus.Conflict);
+        using var read = For();
+        (await new GetIntentHandler(read.Intents, _events, _clock).Handle(new GetIntentQuery(id), Ct)).Value.State.ShouldBe("Expired");
+        _events.Published.ShouldContain(e => e.Type == PaymentEvents.IntentExpired);
+    }
+
+    [Fact]
+    public async Task TenantsDoNotSeeEachOthersPaymentsOrProviderSecrets()
+    {
+        var (id, _) = await StartedAsync("acme");
+
+        using var globex = For("globex");
+        (await new GetIntentHandler(globex.Intents, _events, _clock).Handle(new GetIntentQuery(id), Ct)).Status.ShouldBe(Ardalis.Result.ResultStatus.NotFound);
+        (await new ListProviderAccountsHandler(globex.Accounts).Handle(new ListProviderAccountsQuery(), Ct)).Value.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task TheProviderAccountNeverReturnsOrStoresThePlainSecret()
+    {
+        using var s = For();
+        await s.SetUpFakeAsync();
+
+        var account = (await new ListProviderAccountsHandler(s.Accounts).Handle(new ListProviderAccountsQuery(), Ct)).Value.Single();
+        account.HasSecret.ShouldBeTrue();
+        account.SecretHint.ShouldBe(FakeSecret[^4..]);
+        System.Text.Json.JsonSerializer.Serialize(account).ShouldNotContain(FakeSecret);
+
+        var stored = await s.Db.ProviderAccounts.SingleAsync(Ct);
+        stored.SecretProtected.ShouldNotBeNull();
+        // A value protected for tenant acme cannot be opened under tenant globex.
+        new TestProtector().TryUnprotect(new SecretScope("soft.square.net.Payments.ProviderSecrets.v1", "globex", "fake"), stored.SecretProtected!, out _).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AnAccountCannotBeEnabledWithoutASecret()
+    {
+        using var s = For();
+        var result = await new PutProviderAccountHandler(s.Accounts, s.Audit, s.Providers, s.Secrets, s.TenantContext, s.Access, _clock)
+            .Handle(new PutProviderAccountCommand("fake", false, true, ["card"], null), Ct);
+        result.Status.ShouldBe(Ardalis.Result.ResultStatus.Invalid);
+    }
+}

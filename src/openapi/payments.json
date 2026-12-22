@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Payments",
-    "description": "Payments: notes per tenant (the template's example; replace with the module's own features).",
+    "description": "Online payments: payment requests from other modules, hosted checkout, provider adapters, refunds. Card data is never stored.",
     "version": "0.1.0"
   },
   "servers": [
@@ -11,56 +11,17 @@
     }
   ],
   "paths": {
-    "/api/payments/notes": {
-      "get": {
-        "tags": [
-          "Notes"
-        ],
-        "summary": "One page of notes, newest first.",
-        "operationId": "Payments_ListNotes",
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "default": 1
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "default": 20
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotePage"
-                }
-              }
-            }
-          }
-        }
-      },
+    "/api/payments/intents": {
       "post": {
         "tags": [
-          "Notes"
+          "Payments"
         ],
-        "operationId": "Payments_CreateNote",
+        "operationId": "Payments_CreateIntent",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NewNote"
+                "$ref": "#/components/schemas/PaymentRequest"
               }
             }
           },
@@ -72,30 +33,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NoteDto"
+                  "$ref": "#/components/schemas/IntentDto"
                 }
               }
             }
           }
         }
-      }
-    },
-    "/api/payments/notes/search": {
+      },
       "get": {
         "tags": [
-          "Notes"
+          "Payments"
         ],
-        "summary": "Notes whose title or body contains the text (at least 2 characters), ignoring case.",
-        "operationId": "Payments_SearchNotes",
+        "operationId": "Payments_ListIntents",
         "parameters": [
-          {
-            "name": "text",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "page",
             "in": "query",
@@ -113,6 +63,13 @@
               "format": "int32",
               "default": 20
             }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -121,7 +78,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotePage"
+                  "$ref": "#/components/schemas/IntentPage"
                 }
               }
             }
@@ -129,21 +86,19 @@
         }
       }
     },
-    "/api/payments/notes/{id}": {
+    "/api/payments/intents/{id}": {
       "get": {
         "tags": [
-          "Notes"
+          "Payments"
         ],
-        "operationId": "Payments_GetNote",
+        "operationId": "Payments_GetIntent",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": "integer",
-              "format": "int32"
+              "type": "string"
             }
           }
         ],
@@ -153,27 +108,27 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NoteDto"
+                  "$ref": "#/components/schemas/IntentDto"
                 }
               }
             }
           }
         }
-      },
-      "put": {
+      }
+    },
+    "/api/payments/intents/{id}/attempts": {
+      "post": {
         "tags": [
-          "Notes"
+          "Payments"
         ],
-        "operationId": "Payments_EditNote",
+        "operationId": "Payments_StartAttempt",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": "integer",
-              "format": "int32"
+              "type": "string"
             }
           }
         ],
@@ -181,7 +136,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NoteEdit"
+                "$ref": "#/components/schemas/NewAttempt"
               }
             }
           },
@@ -193,42 +148,174 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NoteDto"
+                  "$ref": "#/components/schemas/IntentDto"
                 }
               }
             }
           }
         }
-      },
-      "delete": {
+      }
+    },
+    "/api/payments/intents/{id}/refunds": {
+      "post": {
         "tags": [
-          "Notes"
+          "Payments"
         ],
-        "operationId": "Payments_DeleteNote",
+        "operationId": "Payments_Refund",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": "integer",
-              "format": "int32"
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRefund"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payments/intents/{id}/fake-report": {
+      "post": {
+        "tags": [
+          "Payments"
+        ],
+        "operationId": "Payments_FakeReport",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           },
           {
-            "name": "version",
+            "name": "succeed",
             "in": "query",
-            "required": true,
             "schema": {
-              "type": "integer",
-              "format": "int32"
+              "type": "boolean",
+              "default": true
             }
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntentDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payments/methods": {
+      "get": {
+        "tags": [
+          "Payments"
+        ],
+        "operationId": "Payments_ListMethods",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MethodOption"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payments/providers/{provider}": {
+      "put": {
+        "tags": [
+          "Providers"
+        ],
+        "operationId": "Payments_PutProvider",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderAccountDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payments/providers": {
+      "get": {
+        "tags": [
+          "Providers"
+        ],
+        "operationId": "Payments_ListProviders",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderAccountDto"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -236,17 +323,28 @@
   },
   "components": {
     "schemas": {
-      "NewNote": {
+      "AccountBody": {
         "required": [
-          "title",
-          "body"
+          "live",
+          "enabled",
+          "methods",
+          "secret"
         ],
         "type": "object",
         "properties": {
-          "title": {
-            "type": "string"
+          "live": {
+            "type": "boolean"
           },
-          "body": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "secret": {
             "type": [
               "null",
               "string"
@@ -254,15 +352,16 @@
           }
         }
       },
-      "NoteDto": {
+      "AttemptDto": {
         "required": [
           "id",
-          "title",
-          "body",
-          "createdBy",
-          "createdAt",
-          "updatedAt",
-          "version"
+          "provider",
+          "method",
+          "state",
+          "redirectUrl",
+          "voucherRef",
+          "voucherExpiresAt",
+          "createdAt"
         ],
         "type": "object",
         "properties": {
@@ -270,53 +369,148 @@
             "type": "integer",
             "format": "int32"
           },
-          "title": {
+          "provider": {
             "type": "string"
           },
-          "body": {
+          "method": {
             "type": "string"
           },
-          "createdBy": {
+          "state": {
             "type": "string"
+          },
+          "redirectUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "voucherRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "voucherExpiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "IntentDto": {
+        "required": [
+          "id",
+          "state",
+          "currency",
+          "subtotalMinor",
+          "taxMinor",
+          "totalMinor",
+          "refundedMinor",
+          "expiresAt",
+          "createdAt",
+          "paidAt",
+          "receiptNumber",
+          "latePayment",
+          "descriptionAr",
+          "descriptionEn",
+          "source",
+          "lines",
+          "attempts",
+          "refunds"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "subtotalMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "taxMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundedMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
           },
           "createdAt": {
             "type": "string",
             "format": "date-time"
           },
-          "updatedAt": {
-            "type": "string",
+          "paidAt": {
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "date-time"
           },
-          "version": {
-            "type": "integer",
-            "format": "int32"
-          }
-        }
-      },
-      "NoteEdit": {
-        "required": [
-          "version",
-          "title",
-          "body"
-        ],
-        "type": "object",
-        "properties": {
-          "version": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "title": {
-            "type": "string"
-          },
-          "body": {
+          "receiptNumber": {
             "type": [
               "null",
               "string"
             ]
+          },
+          "latePayment": {
+            "type": "boolean"
+          },
+          "descriptionAr": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descriptionEn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/PaymentSource"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineDto"
+            }
+          },
+          "attempts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttemptDto"
+            }
+          },
+          "refunds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefundDto"
+            }
           }
         }
       },
-      "NotePage": {
+      "IntentPage": {
         "required": [
           "items",
           "page",
@@ -328,7 +522,7 @@
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/NoteDto"
+              "$ref": "#/components/schemas/IntentSummaryDto"
             }
           },
           "page": {
@@ -342,6 +536,338 @@
           "total": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "IntentSummaryDto": {
+        "required": [
+          "id",
+          "state",
+          "currency",
+          "totalMinor",
+          "refundedMinor",
+          "sourceModule",
+          "sourceKind",
+          "sourceId",
+          "createdAt",
+          "paidAt",
+          "receiptNumber",
+          "latePayment"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "totalMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundedMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sourceModule": {
+            "type": "string"
+          },
+          "sourceKind": {
+            "type": "string"
+          },
+          "sourceId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paidAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "receiptNumber": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "latePayment": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LineDto": {
+        "required": [
+          "ref",
+          "name",
+          "quantity",
+          "unitPriceMinor",
+          "taxRateBasisPoints",
+          "netMinor",
+          "taxMinor"
+        ],
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unitPriceMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "taxRateBasisPoints": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "netMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "taxMinor": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "MethodOption": {
+        "required": [
+          "method",
+          "provider"
+        ],
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          }
+        }
+      },
+      "NewAttempt": {
+        "required": [
+          "method",
+          "returnUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string"
+          },
+          "returnUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "NewRefund": {
+        "required": [
+          "amountMinor",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "amountMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "PaymentLineRequest": {
+        "required": [
+          "ref",
+          "name",
+          "quantity",
+          "unitPriceMinor"
+        ],
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unitPriceMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "taxRateBasisPoints": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          }
+        }
+      },
+      "PaymentRequest": {
+        "required": [
+          "source",
+          "currency",
+          "lines",
+          "idempotencyKey"
+        ],
+        "type": "object",
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/PaymentSource"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentLineRequest"
+            }
+          },
+          "idempotencyKey": {
+            "type": "string"
+          },
+          "descriptionAr": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descriptionEn": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "payerRef": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "metadata": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PaymentSource": {
+        "required": [
+          "module",
+          "kind",
+          "id"
+        ],
+        "type": "object",
+        "properties": {
+          "module": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "ProviderAccountDto": {
+        "required": [
+          "provider",
+          "live",
+          "enabled",
+          "methods",
+          "hasSecret",
+          "secretHint",
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hasSecret": {
+            "type": "boolean"
+          },
+          "secretHint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RefundDto": {
+        "required": [
+          "id",
+          "amountMinor",
+          "reason",
+          "state",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "amountMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }
@@ -377,7 +903,10 @@
   ],
   "tags": [
     {
-      "name": "Notes"
+      "name": "Payments"
+    },
+    {
+      "name": "Providers"
     }
   ]
 }

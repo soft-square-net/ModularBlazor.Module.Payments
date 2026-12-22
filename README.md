@@ -1,16 +1,19 @@
 # ModularBlazor.Module.Payments
 
-> **Status: T0 scaffold.** The `Note` example is still here and is replaced in T1. Design: `payments-module-design.md` in
-> the workspace (merchant per tenant, hosted payment pages only, no card data ever stored, no real keys in this repo).
+> **Status: T1 (core model with a fake provider).** One merchant per tenant; the platform never holds money; hosted payment
+> pages only, so card numbers, expiry and CVV never reach this module (a test fails the build if a model gets such a
+> property). No real keys, accounts or network calls anywhere in this repo: the only provider is an in-process **fake**,
+> registered only when the setting `Payments:FakeProviderEnabled` is true. Real adapters (Paymob first) come in T2.
+> Design note: `payments-module-design.md` in the ModularBlazor workspace.
 
 Payments: a runtime module of the [ModularBlazor](https://github.com/soft-square-net/ModularBlazor.Platform)
 platform, in [Ardalis Clean Architecture](https://github.com/ardalis/CleanArchitecture) layers. It was generated from
-the `platform-module-ca` template, with a `Note` aggregate as the example feature: replace it with your own.
+the `platform-module-ca` template, with the payment model in place of the template's `Note` example.
 
 ## Layout
 
 ```
-src/WebApi.Modules.Payments.Core/             Core: aggregates (NoteAggregate), their rules and specifications
+src/WebApi.Modules.Payments.Core/             Core: aggregates (PaymentAggregate), their rules and specifications
 src/WebApi.Modules.Payments.UseCases/         use cases: one folder each, a Mediator command or query and its handler, returning an Ardalis Result
 src/WebApi.Modules.Payments.Infrastructure/   data: PaymentsDbContext, entity configurations, tenant migrations per database provider
 src/WebApi.Modules.Payments.Web/              entry assembly: IRuntimeModule, the Carter route table, one REPR endpoint class per route
