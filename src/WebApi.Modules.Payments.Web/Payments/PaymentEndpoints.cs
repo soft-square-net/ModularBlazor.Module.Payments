@@ -96,3 +96,28 @@ public sealed class ProviderAccounts : IEndpoint
     private static async Task<Results<Ok<ProviderAccountDto>, ProblemHttpResult>> PutAsync(string provider, AccountBody body, ISender sender, CancellationToken ct) =>
         (await sender.Send(new PutProviderAccountCommand(provider, body.Live, body.Enabled, body.Methods, body.Secret), ct)).ToOkResult();
 }
+
+/// <summary>
+/// POST /webhooks/{provider}: a provider's report (public: the signature is the credential). The raw body is read as sent
+/// (64 KB at most), the query's <c>hmac</c> (Paymob puts its signature there) is handed on with the headers, a wrong
+/// signature or an unknown provider answers 401 with no detail, and a valid report answers 200 fast.
+/// </summary>
+public sealed class ProviderWebhook : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder g) =>
+        g.MapPost("/{provider}", HandleAsync).AllowAnonymous().ExcludeFromDescription().WithName("Payments_ProviderWebhook");
+
+    private static async Task<IResult> HandleAsync(string provider, HttpRequest request, ISender sender, CancellationToken ct)
+    {
+        if (request.ContentLength is > ProcessWebhookHandler.MaxBodyBytes) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+        using var reader = new StreamReader(request.Body, Encoding.UTF8);
+        var buffer = new char[ProcessWebhookHandler.MaxBodyBytes + 1];
+        var read = await reader.ReadBlockAsync(buffer, ct);
+        if (read > ProcessWebhookHandler.MaxBodyBytes) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+
+        var headers = request.Headers.ToDictionary(h => h.Key.ToLowerInvariant(), h => h.Value.ToString());
+        if (request.Query.TryGetValue("hmac", out var hmac)) headers["hmac"] = hmac.ToString();
+        var result = await sender.Send(new ProcessWebhookCommand(provider.ToLowerInvariant(), new string(buffer, 0, read), headers), ct);
+        return result.IsSuccess ? Results.Ok() : Results.StatusCode(result.Status == Ardalis.Result.ResultStatus.Invalid ? 400 : 401);
+    }
+}

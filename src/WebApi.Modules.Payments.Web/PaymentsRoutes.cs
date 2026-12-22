@@ -19,6 +19,9 @@ public sealed class PaymentsRoutes : ICarterModule
         var methods = app.MapGroup("/").WithTags("Payments").AddEndpointFilter<PaymentsProblemsFilter>();
         ListMethods.Map(methods);
 
+        var webhooks = app.MapGroup("/webhooks").WithTags("Webhooks").AddEndpointFilter<PaymentsProblemsFilter>();
+        ProviderWebhook.Map(webhooks);
+
         var providers = app.MapGroup("/providers").WithTags("Providers").AddEndpointFilter<PaymentsProblemsFilter>();
         ProviderAccounts.Map(providers);
     }
