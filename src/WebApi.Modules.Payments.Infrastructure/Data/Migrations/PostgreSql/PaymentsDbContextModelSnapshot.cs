@@ -296,6 +296,10 @@ namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Migrations.Post
                     b.Property<long>("TotalMinor")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("UnitPath")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 

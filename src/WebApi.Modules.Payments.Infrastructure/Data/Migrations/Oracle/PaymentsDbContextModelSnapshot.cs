@@ -295,6 +295,10 @@ namespace soft.square.net.WebApi.Modules.Payments.Infrastructure.Migrations.Orac
                     b.Property<long>("TotalMinor")
                         .HasColumnType("NUMBER(19)");
 
+                    b.Property<string>("UnitPath")
+                        .HasMaxLength(512)
+                        .HasColumnType("NVARCHAR2(512)");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
 

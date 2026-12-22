@@ -19,7 +19,7 @@ internal static class PaymentSupport
 
     public static void Publish(IIntegrationEvents events, string type, PaymentIntent i, DateTimeOffset now) =>
         events.Publish(type, new IntentEventData(i.PublicId, new PaymentSource(i.SourceModule, i.SourceKind, i.SourceId), i.TotalMinor, i.Currency, i.ReceiptNumber, now),
-            $"payment:{i.PublicId}");
+            $"payment:{i.PublicId}", i.UnitPath);
 
     public static string Hash(string body) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
 }
@@ -40,7 +40,7 @@ public sealed class CreateIntentHandler(IRepository<PaymentIntent> intents, IAcc
 
         var created = PaymentIntent.Create(me, r.Source.Module, r.Source.Kind, r.Source.Id, r.Currency,
             r.Lines.Select(l => (l.Ref, l.Name, l.Quantity, l.UnitPriceMinor, l.TaxRateBasisPoints)), r.IdempotencyKey,
-            r.DescriptionAr, r.DescriptionEn, r.PayerRef, r.ExpiresAt, now);
+            r.DescriptionAr, r.DescriptionEn, r.PayerRef, r.ExpiresAt, now, r.UnitPath);
 
         var existing = await intents.FirstOrDefaultAsync(new IntentByKeySpec(created.IdempotencyKey), ct);
         if (existing is not null)
@@ -325,7 +325,7 @@ public sealed class RequestRefundHandler(IRepository<PaymentIntent> intents, IRe
         var refund = intent.RequestRefund(command.AmountMinor, command.Reason, me, now); // 409 when more than is left
         await intents.UpdateAsync(intent, ct);
         events.Publish(PaymentEvents.RefundRequested, new RefundRequestedData(intent.PublicId, refund.Id, new PaymentSource(intent.SourceModule, intent.SourceKind, intent.SourceId),
-            refund.AmountMinor, intent.Currency, me, now), $"payment:{intent.PublicId}:refund:{refund.Id}");
+            refund.AmountMinor, intent.Currency, me, now), $"payment:{intent.PublicId}:refund:{refund.Id}", intent.UnitPath);
         await audit.AddAsync(AuditEntry.Record(me, "refund.requested", intent.PublicId, $"{refund.AmountMinor} {intent.Currency}: {command.Reason}", now), ct);
         return IntentDto.From(intent);
     }
@@ -374,7 +374,7 @@ public sealed class ApproveRefundHandler(IRepository<PaymentIntent> intents, IRe
         {
             intent.CompleteRefund(refund, outcome.ProviderRef, now);
             events.Publish(PaymentEvents.RefundCompleted, new RefundEventData(intent.PublicId, new PaymentSource(intent.SourceModule, intent.SourceKind, intent.SourceId),
-                refund.AmountMinor, intent.RefundedMinor, intent.Currency, now), $"payment:{intent.PublicId}:refund:{refund.Id}");
+                refund.AmountMinor, intent.RefundedMinor, intent.Currency, now), $"payment:{intent.PublicId}:refund:{refund.Id}", intent.UnitPath);
         }
         else intent.FailRefund(refund, now);
         await intents.UpdateAsync(intent, ct);
