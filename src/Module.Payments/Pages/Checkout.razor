@@ -157,15 +157,5 @@
 
   private string? Description() => IsArabic ? _intent?.DescriptionAr ?? _intent?.DescriptionEn : _intent?.DescriptionEn ?? _intent?.DescriptionAr;
 
-  private string MethodName(string method) => method switch
-  {
-    "card" => L["Credit or debit card"],
-    "meeza" => L["Meeza"],
-    "fawry" => L["Fawry (pay at an outlet)"],
-    "paypal" => L["PayPal"],
-    "bank" => L["Online bank payment"],
-    _ => method
-  };
-
   public void Dispose() => _poll?.Dispose();
 }
