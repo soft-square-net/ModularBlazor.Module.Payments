@@ -73,18 +73,49 @@ public abstract class PaymentsPageBase : ComponentBase
         return true;
     }
 
-    protected static string Describe(Exception ex) => ex switch
+    /// <summary>
+    /// A readable message. The texts are this module's own and the server's rule texts (translated when i18n has them);
+    /// the status code goes last, in parentheses, so a right-to-left sentence is not split by a leading number.
+    /// </summary>
+    protected string Describe(Exception ex)
     {
-        PaymentsApiException { StatusCode: 400 } api when Mentions(api, "tenant") =>
-            "400: no tenant. Payments belong to a tenant: sign in to one (your organisation) to use them.",
-        PaymentsApiException { StatusCode: 401 } => "401: the gateway did not accept the access token. Sign in again.",
-        PaymentsApiException { StatusCode: 403 } api =>
-            $"403: {ProblemDetail(api) ?? "your account lacks the permission for this (payments.* in this tenant)."}",
-        PaymentsApiException { StatusCode: 404 } api => $"404: {ProblemDetail(api) ?? "not found."}",
-        PaymentsApiException { StatusCode: 409 } api => $"409: {ProblemDetail(api) ?? "someone changed it meanwhile. Reload and try again."}",
-        PaymentsApiException api => $"{api.StatusCode}: {ProblemDetail(api) ?? FirstLine(api.Response) ?? FirstLine(api.Message)}",
-        HttpRequestException http => $"The gateway is not reachable ({http.Message}).",
-        _ => ex.Message,
+        string Coded(int code, string text) => $"{L[text]} ({code})";
+        return ex switch
+        {
+            PaymentsApiException { StatusCode: 400 } api when Mentions(api, "tenant") =>
+                Coded(400, "No tenant. Payments belong to a tenant: sign in to one (your organisation) to use them."),
+            PaymentsApiException { StatusCode: 401 } => Coded(401, "The gateway did not accept the access token. Sign in again."),
+            PaymentsApiException { StatusCode: 403 } api =>
+                Coded(403, ProblemDetail(api) ?? "Your account lacks the permission for this (payments.* in this tenant)."),
+            PaymentsApiException { StatusCode: 404 } api => Coded(404, ProblemDetail(api) ?? "Not found."),
+            PaymentsApiException { StatusCode: 409 } api => Coded(409, ProblemDetail(api) ?? "Someone changed it meanwhile. Reload and try again."),
+            PaymentsApiException api => $"{L[ProblemDetail(api) ?? FirstLine(api.Response) ?? FirstLine(api.Message) ?? ""]} ({api.StatusCode})",
+            HttpRequestException http => $"{L["The gateway is not reachable"]} ({http.Message})",
+            _ => ex.Message,
+        };
+    }
+
+    /// <summary>The method's name for people.</summary>
+    protected string MethodName(string method) => method switch
+    {
+        "card" => L["Credit or debit card"],
+        "meeza" => L["Meeza"],
+        "fawry" => L["Fawry (pay at an outlet)"],
+        "paypal" => L["PayPal"],
+        "bank" => L["Online bank payment"],
+        _ => method
+    };
+
+    /// <summary>The state of an attempt or a refund for people.</summary>
+    protected string StepState(string state) => state switch
+    {
+        "Started" => L["Started"],
+        "Succeeded" => L["Succeeded"],
+        "Failed" => L["Failed"],
+        "Abandoned" => L["Abandoned"],
+        "Requested" => L["Waiting for approval"],
+        "Completed" => L["Completed"],
+        _ => state
     };
 
     /// <summary>The "detail" (else "title") of a problem-details response body, if it is one.</summary>

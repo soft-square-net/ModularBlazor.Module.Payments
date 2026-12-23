@@ -64,11 +64,11 @@
       @if (_open.LatePayment) { <p class="mn-error">@L["Paid after it had expired: please check it."]</p> }
       @if (_open.ReceiptNumber is not null) { <p>@L["Receipt number"]: <bdi dir="ltr">@_open.ReceiptNumber</bdi></p> }
       <ul>
-        @foreach (var a in _open.Attempts) { <li>@a.Provider · @a.Method · @a.State · @When(a.CreatedAt)</li> }
+        @foreach (var a in _open.Attempts) { <li>@a.Provider · @MethodName(a.Method) · @StepState(a.State) · @When(a.CreatedAt)</li> }
         @foreach (var r in _open.Refunds)
         {
           <li>
-            @L["Refund"] @Money(r.AmountMinor, _open.Currency) · @(r.State == "Requested" ? L["Waiting for approval"] : r.State) · @r.Reason
+            @L["Refund"] @Money(r.AmountMinor, _open.Currency) · @StepState(r.State) · @r.Reason
             @if (r.State == "Requested" && r.InWorkflow == true)
             {
               <em>@L["An approver is asked in My work; the answer arrives here."]</em>
@@ -85,8 +85,8 @@
       {
         <form class="mn-form" @onsubmit="RefundAsync" @onsubmit:preventDefault>
           <div class="mud-input-control">
-            <label class="mud-input-label" for="pay-ref-amount">@L["Refund amount (minor units, e.g. piasters)"]</label>
-            <div class="mud-input-wrapper"><input id="pay-ref-amount" type="number" class="mud-input-slot" dir="ltr" @bind="_refundMinor" min="1" max="@(_open.TotalMinor - _open.RefundedMinor)" /></div>
+            <label class="mud-input-label" for="pay-ref-amount">@L["Refund amount"] (@_open.Currency)</label>
+            <div class="mud-input-wrapper"><input id="pay-ref-amount" type="number" class="mud-input-slot" dir="ltr" step="0.01" @bind="_refundMajor" min="0.01" max="@((_open.TotalMinor - _open.RefundedMinor) / 100m)" /></div>
           </div>
           <div class="mud-input-control">
             <label class="mud-input-label" for="pay-ref-reason">@L["Reason"]</label>
@@ -109,8 +109,8 @@
     <h2 class="mud-typography mud-typography-h6">@L["Payment providers"]</h2>
     @foreach (var a in _accounts)
     {
-      <p><strong>@a.Provider</strong> · @(a.Live ? L["Live"] : L["Sandbox"]) · @(a.Enabled ? L["Enabled"] : L["Disabled"]) · @string.Join(", ", a.Methods)
-         · @(a.HasSecret ? $"{L["Secret saved"]} …{a.SecretHint}" : L["No secret"])</p>
+      <p><strong>@a.Provider</strong> · @(a.Live ? L["Live"] : L["Sandbox"]) · @(a.Enabled ? L["Enabled"] : L["Disabled"]) · @string.Join(L["، "], a.Methods.Select(MethodName))
+         · @if (a.HasSecret) { <text>@L["Secret saved"] <bdi dir="ltr">…@a.SecretHint</bdi></text> } else { <text>@L["No secret"]</text> }</p>
     }
     @if (_accounts.Count == 0) { <p class="mn-muted">@L["No provider is connected."]</p> }
     <p class="mn-muted">@L["The secret is write-only: it can be replaced here but never shown again."]</p>
@@ -123,7 +123,7 @@
   private IntentDto? _open;
   private IReadOnlyList<ProviderAccountDto> _accounts = [];
   private string? _state;
-  private long _refundMinor;
+  private decimal _refundMajor;
   private string _refundReason = "";
 
   protected override async Task OnInitializedAsync()
@@ -143,7 +143,7 @@
   private Task OpenAsync(string id) => RunAsync(async () =>
   {
     _open = await Api.GetIntentAsync(id);
-    _refundMinor = _open.TotalMinor - _open.RefundedMinor;
+    _refundMajor = (_open.TotalMinor - _open.RefundedMinor) / 100m;
     _refundReason = "";
   });
 
@@ -152,7 +152,7 @@
   // A refund is asked for here and approved by someone else (the server refuses the requester's own approval).
   private Task RefundAsync() => RunAsync(async () =>
   {
-    _open = await Api.RequestRefundAsync(_open!.Id, new NewRefund { AmountMinor = _refundMinor, Reason = _refundReason });
+    _open = await Api.RequestRefundAsync(_open!.Id, new NewRefund { AmountMinor = (long)Math.Round(_refundMajor * 100m, MidpointRounding.AwayFromZero), Reason = _refundReason });
     _page = await Api.ListIntentsAsync(_page?.Page ?? 1, 20, _state);
   });
 
