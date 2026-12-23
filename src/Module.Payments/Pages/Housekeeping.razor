@@ -1,0 +1,116 @@
+@page "/payments/housekeeping"
+@inherits PaymentsPageBase
+
+@*
+  Staff page: the upkeep of the payments. "Close expired payments" runs the same sweep the schedule runs (payments.maintain);
+  "Payer data" shows the payments held for one payer reference (payments.pii.export) and clears that reference from them
+  (payments.pii.erase; the money records stay). Looking is audited as who, never what; the reference is kept out of the address bar.
+*@
+
+<PageTitle>@L["Payments upkeep"]</PageTitle>
+
+<div class="mud-container mn-page" dir="@Dir">
+  <header class="mn-header">
+    <div>
+      <h1 class="mud-typography mud-typography-h4">@L["Payments upkeep"]</h1>
+      <p class="mud-typography mud-typography-body1 mn-muted">@L["Close payments that ran out of time, and look at or clear one payer's personal data."]</p>
+    </div>
+  </header>
+
+  @if (Error is not null) { <p class="mud-typography mud-typography-body2 mn-error" role="alert">@Error</p> }
+
+  <section class="mud-paper mud-elevation-2 mn-card">
+    <h2 class="mud-typography mud-typography-h6">@L["Close expired payments"]</h2>
+    <p class="mn-muted">@L["The module does this by itself on a schedule; run it now to see the result at once."]</p>
+    <div class="mn-row-actions">
+      <button type="button" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@Busy" @onclick="SweepAsync">@L["Close expired payments now"]</button>
+    </div>
+    @if (_sweep is not null)
+    {
+      <p role="status">@L["Payments closed"]: @Digits(_closed.ToString())@(_sweep.More ? " · " + L["More are waiting: run it again."] : "")</p>
+    }
+  </section>
+
+  <section class="mud-paper mud-elevation-2 mn-card">
+    <h2 class="mud-typography mud-typography-h6">@L["Payer data"]</h2>
+    <form class="mn-form" @onsubmit="ExportAsync" @onsubmit:preventDefault>
+      <div class="mud-input-control">
+        <label class="mud-input-label" for="hk-payer">@L["Payer reference"]</label>
+        <div class="mud-input-wrapper"><input id="hk-payer" class="mud-input-slot" dir="ltr" autocomplete="off" @bind="_payer" maxlength="200" required /></div>
+      </div>
+      <div class="mn-row-actions">
+        <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@Busy">@L["Show their payments"]</button>
+      </div>
+    </form>
+
+    @if (_export is not null)
+    {
+      @if (_export.Payments.Count == 0) { <p class="mn-muted" role="status">@L["No payments are held for this reference."]</p> }
+      else
+      {
+        <table class="pay-lines">
+          <thead><tr><th>@L["Date"]</th><th>@L["For"]</th><th>@L["Status"]</th><th class="pay-num">@L["Amount"]</th></tr></thead>
+          <tbody>
+          @foreach (var p in _export.Payments)
+          {
+            <tr>
+              <td>@When(p.CreatedAt)</td>
+              <td><bdi dir="ltr">@p.SourceModule/@p.SourceKind/@p.SourceId</bdi></td>
+              <td>@StateName(p.State)</td>
+              <td class="pay-num">@Money(p.TotalMinor, p.Currency)</td>
+            </tr>
+          }
+          </tbody>
+        </table>
+        <form class="mn-form" @onsubmit="EraseAsync" @onsubmit:preventDefault>
+          <div><label><input type="checkbox" @bind="_sure" /> @L["Clear this reference from these payments. The payments and amounts stay; this cannot be undone."]</label></div>
+          <div class="mn-row-actions">
+            <button type="submit" class="mud-button-root mud-button-filled mud-button-error mud-button-medium" disabled="@(Busy || !_sure)">@L["Clear the reference"]</button>
+          </div>
+        </form>
+      }
+    }
+    @if (_erased is { } n) { <p role="status">@L["Payments changed"]: @Digits(n.ToString())</p> }
+  </section>
+</div>
+
+@code {
+  private SweepResultDto? _sweep;
+  private int _closed;
+  private string _payer = "";
+  private PayerExportDto? _export;
+  private bool _sure;
+  private int? _erased;
+
+  // Each press closes one batch (the server says when more are waiting).
+  private Task SweepAsync() => RunAsync(async () =>
+  {
+    _sweep = await Api.ExpireStaleAsync();
+    _closed = _sweep.Expired;
+  });
+
+  private Task ExportAsync() => RunAsync(async () =>
+  {
+    _erased = null;
+    _sure = false;
+    _export = await Api.ExportPayerAsync(_payer.Trim());
+  });
+
+  private Task EraseAsync() => RunAsync(async () =>
+  {
+    _erased = await Api.ErasePayerAsync(new Erasure { PayerRef = _payer.Trim() });
+    _sure = false;
+    _export = await Api.ExportPayerAsync(_payer.Trim());
+  });
+
+  private string StateName(string state) => state switch
+  {
+    "Created" => L["New"],
+    "AwaitingPayer" => L["Waiting for payer"],
+    "Succeeded" => L["Paid"],
+    "Failed" => L["Failed"],
+    "Expired" => L["Expired"],
+    "Cancelled" => L["Cancelled"],
+    _ => state
+  };
+}

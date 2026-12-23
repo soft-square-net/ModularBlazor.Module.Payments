@@ -146,5 +146,21 @@
   "This refund already has a workflow run.": "لهذا الاسترداد مسار عمل قيد التشغيل بالفعل.",
   "This refund is already settled.": "تمت تسوية هذا الاسترداد بالفعل.",
   "This refund is not of this payment.": "هذا الاسترداد ليس لهذه الدفعة.",
-  "Unknown state.": "حالة غير معروفة."
+  "Unknown state.": "حالة غير معروفة.",
+  "Upkeep": "الصيانة",
+  "Payments upkeep": "صيانة المدفوعات",
+  "Close payments that ran out of time, and look at or clear one payer's personal data.": "إغلاق المدفوعات التي انتهت مهلتها، وعرض البيانات الشخصية لدافع واحد أو مسحها.",
+  "Close expired payments": "إغلاق المدفوعات المنتهية",
+  "The module does this by itself on a schedule; run it now to see the result at once.": "تقوم الوحدة بذلك وحدها وفق جدول؛ شغّله الآن لترى النتيجة فوراً.",
+  "Close expired payments now": "أغلق المدفوعات المنتهية الآن",
+  "Payments closed": "المدفوعات المغلقة",
+  "More are waiting: run it again.": "يوجد المزيد في الانتظار: شغّله مرة أخرى.",
+  "Payer data": "بيانات الدافع",
+  "Payer reference": "مرجع الدافع",
+  "Show their payments": "اعرض مدفوعاته",
+  "No payments are held for this reference.": "لا توجد مدفوعات محفوظة لهذا المرجع.",
+  "Clear this reference from these payments. The payments and amounts stay; this cannot be undone.": "امسح هذا المرجع من هذه المدفوعات. تبقى المدفوعات والمبالغ؛ ولا يمكن التراجع.",
+  "Clear the reference": "امسح المرجع",
+  "Payments changed": "المدفوعات التي تغيّرت",
+  "Status": "الحالة"
 }

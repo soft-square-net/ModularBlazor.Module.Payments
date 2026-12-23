@@ -46,7 +46,7 @@ and open the link of their payment (an unguessable id).
 | `POST /reconciliation/runs` `{ provider, from, to, lines? }` | `payments.reconcile` | compare a provider's report for a window (max 31 days) with our payments; `lines` = an imported report (`providerRef, paid, amountMinor, currency`), omitted = ask the provider (only adapters that can list; none yet). Records differences, changes nothing |
 | `GET /reconciliation/differences?state=` | `payments.reconcile` | what runs found: paid only at the provider, paid only here, unknown at the provider, different amount |
 | `POST /reconciliation/differences/{id}/resolve` `{ note }` | `payments.reconcile` | close a difference with a note of what was done (audited) |
-| `POST /housekeeping/expire` | `payments.maintain` | close payments past their time (batch of 100; `more` true = call again), publishes `intent-expired`; safe to repeat, for a scheduler |
+| `POST /housekeeping/expire` | `payments.maintain` | close payments past their time (batch of 100; `more` true = call again), publishes `intent-expired`; safe to repeat; the module also runs it itself (below) |
 | `GET /privacy/export?payerRef=` | `payments.pii.export` | the payments held for one payer reference (max 500); audited by fingerprint |
 | `POST /privacy/erase` `{ payerRef }` | `payments.pii.erase` | clear that payer reference from their payments; amounts, receipts, attempts and refunds stay; audited by fingerprint |
 | `POST /intents/{id}/fake-report?succeed=` | signed in | development only: the fake provider reports; 404 unless `Payments:FakeProviderEnabled` |
@@ -137,6 +137,17 @@ Data stays in the Docker volume `payments-playground-data` and in `playground/.d
 
 Trunk-based: `main` always builds an installable module; short-lived `feat/...` and `fix/...` branches; a release is
 a tag such as `v1.2.0`.
+
+## Upkeep
+
+- **Expiry schedule:** a background service in the module closes expired payments for every active tenant, a minute after the
+  module loads and then every `Payments:SweepIntervalMinutes` (default 5; `0` turns it off, the route still works). It sends the
+  same command as the route, up to 20 batches per tenant per pass, so each closed payment publishes `payments.intent-expired.v1`
+  and is audited as "system". It is safe on every replica (a second run finds nothing left).
+- **Page:** `/payments/housekeeping` ("Upkeep" in the menu): close expired payments now (`payments.maintain`), show one payer's
+  payments (`payments.pii.export`) and clear that payer reference from them (`payments.pii.erase`; the money records stay).
+- **Still open:** retention periods (how long payments and the audit trail are kept) are the owner's decision and nothing deletes
+  by age; the webhook account id is opaque and needs a platform change; no fraud rules; no formal security review.
 
 ## Refund approval through the workflow engine
 

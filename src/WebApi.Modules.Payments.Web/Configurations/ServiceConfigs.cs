@@ -35,6 +35,8 @@ public static class ServiceConfigs
         services.AddScoped<WorkflowEventGuard>();
         services.AddScoped<WorkflowApproversGuard>();
 
+        services.AddHostedService<PaymentsExpirySweeper>();
+
         services.AddMediatorSourceGen();
         return services;
     }

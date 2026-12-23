@@ -21,7 +21,7 @@ public sealed class PaymentsModule : IRuntimeModule
     public static ModuleManifest Declared { get; } = new("payments", "Payments", "0.2.0", "payments")
     {
         Description = "Online payments: payment requests from other modules, hosted checkout, provider adapters, refunds. Card data is never stored.",
-        DefaultSettings = new Dictionary<string, string?> { ["Payments:MaxPageSize"] = "100", ["Payments:FakeProviderEnabled"] = "false" },
+        DefaultSettings = new Dictionary<string, string?> { ["Payments:MaxPageSize"] = "100", ["Payments:FakeProviderEnabled"] = "false", ["Payments:SweepIntervalMinutes"] = "5" },
         Permissions = PaymentsPermissions.All,
         Workflows = new(new(PaymentsWorkflowNames.Domain, Titles("Payments", "المدفوعات")), PaymentsWorkflowNames.Command)
         {
