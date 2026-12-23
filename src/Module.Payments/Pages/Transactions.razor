@@ -130,11 +130,11 @@
           <legend>@L["Methods"]</legend>
           @foreach (var m in CurrentInfo?.Methods ?? [])
           {
-            <label><input type="checkbox" checked="@_provMethods.Contains(m)" @onchange="e => ToggleMethod(m, e.Value is true)" /> @MethodName(m)</label>
+            <div><label><input type="checkbox" checked="@_provMethods.Contains(m)" @onchange="e => ToggleMethod(m, e.Value is true)" /> @MethodName(m)</label></div>
           }
         </fieldset>
-        <label><input type="checkbox" @bind="_provLive" /> @L["Live"]</label>
-        <label><input type="checkbox" @bind="_provEnabled" /> @L["Enabled"]</label>
+        <div><label><input type="checkbox" @bind="_provLive" /> @L["Live"]</label></div>
+        <div><label><input type="checkbox" @bind="_provEnabled" /> @L["Enabled"]</label></div>
         <div class="mud-input-control">
           <label class="mud-input-label" for="pay-prov-secret">@L["Secret"]</label>
           <div class="mud-input-wrapper"><input id="pay-prov-secret" type="password" class="mud-input-slot" dir="ltr" autocomplete="off" @bind="_provSecret" /></div>
