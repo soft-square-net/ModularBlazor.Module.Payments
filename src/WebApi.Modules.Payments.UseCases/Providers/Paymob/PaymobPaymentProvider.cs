@@ -118,27 +118,23 @@ public sealed class PaymobPaymentProvider(HttpClient http) : IPaymentProvider
     }
 
     /// <summary>
-    /// Refunds a paid transaction (full or part) with Paymob's legacy flow: exchange the account's API key for a short-lived
-    /// token, then ask for a refund of the transaction by id and amount. Without an API key in the account secret it
-    /// reports "not completed" (nothing is marked refunded). <b>Unverified against a sandbox</b>; a 5xx or timeout throws
-    /// <see cref="HttpRequestException"/> so the caller treats the outcome as unknown and never marks it failed.
+    /// Refunds a paid transaction (full or part) the way Paymob documents it today: <c>POST api/acceptance/void_refund/refund</c>
+    /// with <c>Authorization: Token &lt;secret key&gt;</c> and the transaction id and amount in cents (no login step, no API key).
+    /// Matches Paymob's public docs and Postman collection (read 2026-12-23); <b>not yet run against a sandbox payment</b>.
+    /// A 5xx or timeout throws <see cref="HttpRequestException"/> so the caller treats the outcome as unknown and never marks it failed.
     /// </summary>
     public async Task<RefundOutcome> RefundAsync(RefundRequest request, string secret, CancellationToken ct)
     {
         var s = PaymobSecret.Parse(secret);
-        if (s is null || string.IsNullOrEmpty(s.ApiKey) || !long.TryParse(request.ProviderPaymentRef, out var transactionId))
+        if (s is null || !long.TryParse(request.ProviderPaymentRef, out var transactionId))
             return new RefundOutcome(false, null, "not-supported-yet");
 
-        var baseUri = new Uri(s.BaseUrl.TrimEnd('/') + "/");
-        using var auth = await http.PostAsJsonAsync(new Uri(baseUri, "api/auth/tokens"), new { api_key = s.ApiKey }, ct);
-        if ((int)auth.StatusCode >= 500) throw new HttpRequestException($"Paymob answered {(int)auth.StatusCode}.");
-        if (!auth.IsSuccessStatusCode) return new RefundOutcome(false, null, "auth-refused");
-        using var authDoc = JsonDocument.Parse(await auth.Content.ReadAsStringAsync(ct));
-        var token = authDoc.RootElement.TryGetProperty("token", out var t) ? t.GetString() : null;
-        if (string.IsNullOrEmpty(token)) return new RefundOutcome(false, null, "auth-refused");
-
-        using var refund = await http.PostAsJsonAsync(new Uri(baseUri, "api/acceptance/void_refund/refund"),
-            new { auth_token = token, transaction_id = transactionId, amount_cents = request.AmountMinor }, ct);
+        using var message = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(s.BaseUrl.TrimEnd('/') + "/"), "api/acceptance/void_refund/refund"))
+        {
+            Content = JsonContent.Create(new { transaction_id = transactionId, amount_cents = request.AmountMinor })
+        };
+        message.Headers.Authorization = new AuthenticationHeaderValue("Token", s.SecretKey);
+        using var refund = await http.SendAsync(message, ct);
         if ((int)refund.StatusCode >= 500) throw new HttpRequestException($"Paymob answered {(int)refund.StatusCode}.");
         if (!refund.IsSuccessStatusCode) return new RefundOutcome(false, null, $"refused-{(int)refund.StatusCode}");
         using var doc = JsonDocument.Parse(await refund.Content.ReadAsStringAsync(ct));
@@ -171,7 +167,7 @@ public sealed class PaymobPaymentProvider(HttpClient http) : IPaymentProvider
 
 /// <summary>What a tenant stores for a Paymob account, as one JSON secret. Never logged or returned.</summary>
 public sealed record PaymobSecret(string SecretKey, string PublicKey, string HmacSecret, Dictionary<string, int> Integrations, string NotificationUrl,
-    string BaseUrl = "https://accept.paymob.com", string? ApiKey = null)
+    string BaseUrl = "https://accept.paymob.com")
 {
     public static PaymobSecret? Parse(string json)
     {
