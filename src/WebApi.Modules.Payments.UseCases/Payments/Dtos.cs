@@ -36,5 +36,8 @@ public sealed record IntentPage(IReadOnlyList<IntentSummaryDto> Items, int Page,
 /// <summary>A provider account as an admin sees it: whether a secret is set and its last characters, never the secret.</summary>
 public sealed record ProviderAccountDto(string Provider, bool Live, bool Enabled, IReadOnlyList<string> Methods, bool HasSecret, string? SecretHint, DateTimeOffset UpdatedAt);
 
+/// <summary>A provider this host can talk to, and the methods it can take (what the add-provider form offers).</summary>
+public sealed record ProviderInfoDto(string Key, IReadOnlyList<string> Methods);
+
 /// <summary>What the checkout page needs to offer: the methods of every enabled provider account.</summary>
 public sealed record MethodOption(string Method, string Provider);

@@ -457,6 +457,16 @@ public sealed class PutProviderAccountHandler(IRepository<ProviderAccount> accou
     internal static ProviderAccountDto Dto(ProviderAccount a) => new(a.Provider, a.Live, a.Enabled, a.MethodList, a.SecretProtected is not null, a.SecretHint, a.UpdatedAt);
 }
 
+/// <summary>The providers this host has adapters for (not the tenant's accounts): the keys a staff member may connect.</summary>
+public sealed record ListAvailableProvidersQuery : IQuery<Result<IReadOnlyList<ProviderInfoDto>>>;
+
+public sealed class ListAvailableProvidersHandler(PaymentProviders providers) : IQueryHandler<ListAvailableProvidersQuery, Result<IReadOnlyList<ProviderInfoDto>>>
+{
+    public ValueTask<Result<IReadOnlyList<ProviderInfoDto>>> Handle(ListAvailableProvidersQuery query, CancellationToken ct) =>
+        ValueTask.FromResult(Result.Success<IReadOnlyList<ProviderInfoDto>>(
+            [.. providers.Keys.Order(StringComparer.Ordinal).Select(k => new ProviderInfoDto(k, providers.Find(k)!.Methods))]));
+}
+
 public sealed record ListProviderAccountsQuery : IQuery<Result<IReadOnlyList<ProviderAccountDto>>>;
 
 public sealed class ListProviderAccountsHandler(IReadRepository<ProviderAccount> accounts) : IQueryHandler<ListProviderAccountsQuery, Result<IReadOnlyList<ProviderAccountDto>>>

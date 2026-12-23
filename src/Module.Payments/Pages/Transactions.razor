@@ -114,6 +114,36 @@
     }
     @if (_accounts.Count == 0) { <p class="mn-muted">@L["No provider is connected."]</p> }
     <p class="mn-muted">@L["The secret is write-only: it can be replaced here but never shown again."]</p>
+    @if (_available.Count > 0)
+    {
+      <form class="mn-form" @onsubmit="SaveProviderAsync" @onsubmit:preventDefault>
+        <h3 class="mud-typography mud-typography-subtitle1">@L["Connect or change a provider"]</h3>
+        <div class="mud-input-control">
+          <label class="mud-input-label" for="pay-prov-key">@L["Provider"]</label>
+          <div class="mud-input-wrapper">
+            <select id="pay-prov-key" class="mud-input-slot" value="@_provKey" @onchange="OnProviderChosen">
+              @foreach (var p in _available) { <option value="@p.Key">@p.Key</option> }
+            </select>
+          </div>
+        </div>
+        <fieldset class="mn-checks">
+          <legend>@L["Methods"]</legend>
+          @foreach (var m in CurrentInfo?.Methods ?? [])
+          {
+            <label><input type="checkbox" checked="@_provMethods.Contains(m)" @onchange="e => ToggleMethod(m, e.Value is true)" /> @MethodName(m)</label>
+          }
+        </fieldset>
+        <label><input type="checkbox" @bind="_provLive" /> @L["Live"]</label>
+        <label><input type="checkbox" @bind="_provEnabled" /> @L["Enabled"]</label>
+        <div class="mud-input-control">
+          <label class="mud-input-label" for="pay-prov-secret">@L["Secret"]</label>
+          <div class="mud-input-wrapper"><input id="pay-prov-secret" type="password" class="mud-input-slot" dir="ltr" autocomplete="off" @bind="_provSecret" /></div>
+        </div>
+        <div class="mn-row-actions">
+          <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@Busy">@L["Save provider"]</button>
+        </div>
+      </form>
+    }
   </section>
 </div>
 
@@ -122,6 +152,11 @@
   private IntentPage? _page;
   private IntentDto? _open;
   private IReadOnlyList<ProviderAccountDto> _accounts = [];
+  private IReadOnlyList<ProviderInfoDto> _available = [];
+  private string _provKey = "";
+  private readonly HashSet<string> _provMethods = [];
+  private bool _provLive, _provEnabled;
+  private string _provSecret = "";
   private string? _state;
   private decimal _refundMajor;
   private string _refundReason = "";
@@ -129,8 +164,41 @@
   protected override async Task OnInitializedAsync()
   {
     await GoAsync(1);
-    await RunAsync(async () => _accounts = await Api.ListProvidersAsync(), toast: false);
+    await RunAsync(async () =>
+    {
+      _accounts = await Api.ListProvidersAsync();
+      _available = await Api.ListAvailableProvidersAsync();
+    }, toast: false);
+    // Start on a provider that is not connected yet, else the first.
+    var first = _available.FirstOrDefault(p => _accounts.All(a => a.Provider != p.Key)) ?? _available.FirstOrDefault();
+    if (first is not null) Choose(first.Key);
   }
+
+  private ProviderInfoDto? CurrentInfo => _available.FirstOrDefault(p => p.Key == _provKey);
+
+  // Choosing a provider shows what is saved for it (no secret) so it can be changed; a provider not yet connected starts sandbox, off, all methods.
+  private void Choose(string key)
+  {
+    _provKey = key;
+    var saved = _accounts.FirstOrDefault(a => a.Provider == key);
+    _provMethods.Clear();
+    foreach (var m in saved?.Methods ?? CurrentInfo?.Methods ?? []) _provMethods.Add(m);
+    _provLive = saved?.Live ?? false;
+    _provEnabled = saved?.Enabled ?? false;
+    _provSecret = "";
+  }
+
+  private void OnProviderChosen(ChangeEventArgs e) => Choose(e.Value?.ToString() ?? "");
+
+  private void ToggleMethod(string method, bool on) { if (on) _provMethods.Add(method); else _provMethods.Remove(method); }
+
+  // An empty secret keeps the saved one (the server never sends it back).
+  private Task SaveProviderAsync() => RunAsync(async () =>
+  {
+    await Api.PutProviderAsync(_provKey, new AccountBody { Live = _provLive, Enabled = _provEnabled, Methods = [.. _provMethods], Secret = string.IsNullOrEmpty(_provSecret) ? null : _provSecret });
+    _provSecret = "";
+    _accounts = await Api.ListProvidersAsync();
+  });
 
   private Task GoAsync(int page) => RunAsync(async () => _page = await Api.ListIntentsAsync(page, 20, _state));
 

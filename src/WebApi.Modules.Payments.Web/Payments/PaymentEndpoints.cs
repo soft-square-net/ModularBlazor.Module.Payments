@@ -128,8 +128,12 @@ public sealed class ProviderAccounts : IEndpoint
     public static RouteHandlerBuilder Map(IEndpointRouteBuilder g)
     {
         g.MapPut("/{provider}", PutAsync).RequirePermission(PaymentsPermissions.ProvidersManage).WithName("Payments_PutProvider");
+        g.MapGet("/available", AvailableAsync).RequirePermission(PaymentsPermissions.ProvidersManage).WithName("Payments_ListAvailableProviders");
         return g.MapGet("/", ListAsync).RequirePermission(PaymentsPermissions.ProvidersManage).WithName("Payments_ListProviders");
     }
+
+    private static async Task<Results<Ok<IReadOnlyList<ProviderInfoDto>>, ProblemHttpResult>> AvailableAsync(ISender sender, CancellationToken ct) =>
+        (await sender.Send(new ListAvailableProvidersQuery(), ct)).ToOkResult();
 
     private static async Task<Results<Ok<IReadOnlyList<ProviderAccountDto>>, ProblemHttpResult>> ListAsync(ISender sender, CancellationToken ct) =>
         (await sender.Send(new ListProviderAccountsQuery(), ct)).ToOkResult();
