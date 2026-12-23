@@ -48,7 +48,7 @@
       @if (_export.Payments.Count == 0) { <p class="mn-muted" role="status">@L["No payments are held for this reference."]</p> }
       else
       {
-        <table class="pay-lines">
+        <div class="pay-scroll"><table class="pay-lines">
           <thead><tr><th>@L["Date"]</th><th>@L["For"]</th><th>@L["Status"]</th><th class="pay-num">@L["Amount"]</th></tr></thead>
           <tbody>
           @foreach (var p in _export.Payments)
@@ -61,7 +61,7 @@
             </tr>
           }
           </tbody>
-        </table>
+        </table></div>
         <form class="mn-form" @onsubmit="EraseAsync" @onsubmit:preventDefault>
           <div><label><input type="checkbox" @bind="_sure" /> @L["Clear this reference from these payments. The payments and amounts stay; this cannot be undone."]</label></div>
           <div class="mn-row-actions">
