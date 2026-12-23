@@ -23,7 +23,7 @@
       <h1 class="mud-typography mud-typography-h5">@L["Payment"]</h1>
       @if (Description() is { Length: > 0 } description) { <p class="mud-typography mud-typography-body1">@description</p> }
 
-      <table class="pay-lines">
+      <div class="pay-scroll"><table class="pay-lines">
         <thead><tr><th>@L["Item"]</th><th>@L["Quantity"]</th><th class="pay-num">@L["Amount"]</th></tr></thead>
         <tbody>
         @foreach (var line in _intent.Lines)
@@ -38,7 +38,7 @@
           }
           <tr class="pay-total"><td colspan="2">@L["Total"]</td><td class="pay-num">@Money(_intent.TotalMinor, _intent.Currency)</td></tr>
         </tfoot>
-      </table>
+      </table></div>
     </section>
 
     @if (Error is not null) { <p class="mud-typography mud-typography-body2 mn-error" role="alert">@Error</p> }

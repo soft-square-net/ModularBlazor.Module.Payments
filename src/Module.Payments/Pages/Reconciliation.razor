@@ -67,7 +67,7 @@
 
     @if (_page is { Items.Count: > 0 })
     {
-      <table class="pay-lines">
+      <div class="pay-scroll"><table class="pay-lines">
         <thead><tr><th>@L["Reference"]</th><th>@L["Kind"]</th><th class="pay-num">@L["Ours"]</th><th class="pay-num">@L["Provider's"]</th><th></th></tr></thead>
         <tbody>
         @foreach (var d in _page.Items)
@@ -102,7 +102,7 @@
           }
         }
         </tbody>
-      </table>
+      </table></div>
     }
     else if (!Busy && Error is null)
     {

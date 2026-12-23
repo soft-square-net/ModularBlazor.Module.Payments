@@ -16,6 +16,8 @@
 
 /* Payments pages. Logical properties only (inline-start/end), so right-to-left needs no second set of rules. */
 .pay-page { max-inline-size: 760px; margin-inline: auto; padding-block: 8px 32px; }
+/* A wide table scrolls inside its card on a phone instead of running out of it. */
+.pay-scroll { overflow-x: auto; max-inline-size: 100%; }
 .pay-lines { inline-size: 100%; border-collapse: collapse; }
 .pay-lines th, .pay-lines td { padding-block: 8px; padding-inline: 8px; text-align: start; border-block-end: 1px solid var(--mud-palette-lines-default); }
 .pay-lines .pay-num { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
