@@ -159,5 +159,5 @@ for the refund. The first valid answer wins; the module then does what the page 
   level; thresholds are a workflow edit), and the staff page shows "an approver is asked in My work" instead of the Approve/Reject buttons once the engine has taken the refund up (the page's own buttons remain for refunds it has not).
 - **Tested:** the platform's contract kits (`WebApi.Workflows.Testing`) run over the real routes on a test server
   (`tests/WebApi.Modules.Payments.WorkflowTests`: both actions, the approvers route and the `requested` event; fake provider, SQLite,
-  no network). They found that the workflow notice was never saved; it is now.
+  no network). They found two faults, both fixed: the workflow notice was never saved, and a command that lost a race answered 500 instead of 409.
 - **Not verified:** the engine has never been run against this module end to end (identity, broker, the elsa pool and the gateway).

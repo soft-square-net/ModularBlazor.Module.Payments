@@ -35,7 +35,8 @@ public sealed class PaymentsRoutes : ICarterModule
         ListDifferences.Map(reconciliation);
         ResolveDifference.Map(reconciliation);
 
-        var workflow = app.MapGroup("/workflow").WithTags("Workflow");
+        // The same problem filter as the other groups: a copy of a command that loses a race (a concurrency conflict) answers 409, not 500.
+        var workflow = app.MapGroup("/workflow").WithTags("Workflow").AddEndpointFilter<PaymentsProblemsFilter>();
         WorkflowEndpoints.Map(workflow);
 
         var housekeeping = app.MapGroup("/housekeeping").WithTags("Housekeeping").AddEndpointFilter<PaymentsProblemsFilter>();
