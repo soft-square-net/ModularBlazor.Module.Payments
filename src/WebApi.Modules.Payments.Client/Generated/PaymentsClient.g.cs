@@ -2754,6 +2754,9 @@ namespace soft.square.net.WebApi.Modules.Payments.Client
         [System.Text.Json.Serialization.JsonPropertyName("decidedBy")]
         public string? DecidedBy { get; set; } = default!;
 
+        [System.Text.Json.Serialization.JsonPropertyName("inWorkflow")]
+        public bool? InWorkflow { get; set; } = false;
+
         private System.Collections.Generic.IDictionary<string, object>? _additionalProperties;
 
         [System.Text.Json.Serialization.JsonExtensionData]

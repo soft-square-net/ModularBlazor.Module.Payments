@@ -69,7 +69,11 @@
         {
           <li>
             @L["Refund"] @Money(r.AmountMinor, _open.Currency) · @(r.State == "Requested" ? L["Waiting for approval"] : r.State) · @r.Reason
-            @if (r.State == "Requested")
+            @if (r.State == "Requested" && r.InWorkflow == true)
+            {
+              <em>@L["An approver is asked in My work; the answer arrives here."]</em>
+            }
+            else if (r.State == "Requested")
             {
               <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" disabled="@Busy" @onclick="() => ApproveAsync(r.Id)">@L["Approve"]</button>
               <button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small" disabled="@Busy" @onclick="() => RejectAsync(r.Id)">@L["Reject"]</button>
