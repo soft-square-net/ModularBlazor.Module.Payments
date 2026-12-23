@@ -10,3 +10,4 @@ using soft.square.net.ModularBlazor.Abstractions.Shell;
 // Its entries in the main menu (a Lucide icon name each); the titles are English, i18n/ar.json translates them.
 [assembly: MenuLink("payments", "Payments", "payments", Icon = "credit-card", Order = 50)]
 [assembly: MenuLink("payments-reconciliation", "Reconciliation", "payments/reconciliation", Icon = "scale", Order = 51)]
+[assembly: MenuLink("payments-housekeeping", "Upkeep", "payments/housekeeping", Icon = "settings", Order = 52)]
