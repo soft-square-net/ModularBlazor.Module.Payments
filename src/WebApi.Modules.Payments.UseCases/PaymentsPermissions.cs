@@ -15,6 +15,8 @@ public static class PaymentsPermissions
     public const string Maintain = "payments.maintain";
     public const string PiiExport = "payments.pii.export";
     public const string PiiErase = "payments.pii.erase";
+    /// <summary>For the payments workflow identity only: confirm refund events and send workflow commands.</summary>
+    public const string WorkflowCommand = PaymentsWorkflowNames.Command;
 
     public static IReadOnlyList<PermissionDefinition> All { get; } =
     [
@@ -26,6 +28,7 @@ public static class PaymentsPermissions
         new(Reconcile, "Compare a provider's report with our payments and review the differences."),
         new(Maintain, "Run housekeeping: close payments that ran out of time."),
         new(PiiExport, "Export the payments held for one payer reference."),
-        new(PiiErase, "Erase one payer's personal reference from their payments (the money records stay).")
+        new(PiiErase, "Erase one payer's personal reference from their payments (the money records stay)."),
+        new(WorkflowCommand, "For the payments workflow identity only: confirm refund events and send workflow commands.") { BlockedWhileActing = true }
     ];
 }

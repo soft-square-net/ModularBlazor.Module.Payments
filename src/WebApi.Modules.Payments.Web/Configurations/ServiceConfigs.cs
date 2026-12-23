@@ -1,3 +1,5 @@
+using soft.square.net.WebApi.Contracts.Workflows;
+using soft.square.net.WebApi.Modules.Payments.Web.Payments;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using soft.square.net.WebApi.Modules.Payments.Infrastructure;
@@ -28,6 +30,10 @@ public static class ServiceConfigs
         services.AddHttpClient<PayPalPaymentProvider>(c => c.Timeout = TimeSpan.FromSeconds(20));
         services.AddTransient<IPaymentProvider>(sp => sp.GetRequiredService<PayPalPaymentProvider>());
         services.AddScoped<PaymentProviders>();
+        services.AddScoped<PaymentsWorkflowRecords>();
+        services.AddScoped<WorkflowCommandGuard>();
+        services.AddScoped<WorkflowEventGuard>();
+        services.AddScoped<WorkflowApproversGuard>();
 
         services.AddMediatorSourceGen();
         return services;

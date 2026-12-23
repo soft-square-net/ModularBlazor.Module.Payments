@@ -22,6 +22,8 @@ public sealed class PaymentsDbContext(DbContextOptions<PaymentsDbContext> option
     public DbSet<WebhookEvent> WebhookEvents => Set<WebhookEvent>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<ReconciliationDifference> Differences => Set<ReconciliationDifference>();
+    public DbSet<WorkflowOccurrence> WorkflowOccurrences => Set<WorkflowOccurrence>();
+    public DbSet<WorkflowCommandRecord> WorkflowCommands => Set<WorkflowCommandRecord>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder)
     {

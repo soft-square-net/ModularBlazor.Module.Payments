@@ -113,8 +113,16 @@ public sealed class Refund : EntityBase<int>, ITenantOwned
     public string? DecidedBy { get; private set; }
     public RefundState State { get; private set; }
     public string? ProviderRef { get; private set; }
+    /// <summary>The workflow run that decides this refund, when the engine took it up (the payment has a unit).</summary>
+    public string? WorkflowRunId { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
+
+    public void AttachRun(string runId)
+    {
+        if (WorkflowRunId is not null && WorkflowRunId != runId) throw new DomainException("This refund already has a workflow run.");
+        WorkflowRunId = runId;
+    }
 
     internal static Refund Request(long amountMinor, string reason, string by, DateTimeOffset now) =>
         new() { AmountMinor = amountMinor, Reason = reason, RequestedBy = by, State = RefundState.Requested, CreatedAt = now, UpdatedAt = now };

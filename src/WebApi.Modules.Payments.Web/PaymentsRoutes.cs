@@ -35,6 +35,9 @@ public sealed class PaymentsRoutes : ICarterModule
         ListDifferences.Map(reconciliation);
         ResolveDifference.Map(reconciliation);
 
+        var workflow = app.MapGroup("/workflow").WithTags("Workflow");
+        WorkflowEndpoints.Map(workflow);
+
         var housekeeping = app.MapGroup("/housekeeping").WithTags("Housekeeping").AddEndpointFilter<PaymentsProblemsFilter>();
         ExpireStalePayments.Map(housekeeping);
 
