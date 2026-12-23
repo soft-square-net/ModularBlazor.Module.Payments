@@ -156,6 +156,6 @@ for the refund. The first valid answer wins; the module then does what the page 
   and have a platform operator set `Elsa:Providers:payments = payments` in the `elsa` module's settings, then restart the hosts that
   run `elsa`. Never commit a secret.
 - **Not done:** no withdraw signal (a refund cannot be withdrawn), no run-record check route for timelines, no amount levels (one
-  level; thresholds are a workflow edit), and the page does not yet show the pending question.
+  level; thresholds are a workflow edit), and the staff page shows "an approver is asked in My work" instead of the Approve/Reject buttons once the engine has taken the refund up (the page's own buttons remain for refunds it has not).
 - **Not verified:** the engine has never been run against this module end to end. The tests cover the module's rules and the
   announcement; the platform's contract kits are not run over the routes.
