@@ -46,8 +46,9 @@ public sealed class PaymobPaymentProvider(HttpClient http) : IPaymentProvider
             amount = request.AmountMinor,
             currency = request.Currency,
             payment_methods = new[] { integration },
-            // The payer's details are collected on Paymob's page; the API wants the fields present.
-            billing_data = new { first_name = "NA", last_name = "NA", email = "NA", phone_number = "NA", street = "NA", building = "NA", floor = "NA", apartment = "NA", city = "NA", country = "EG", state = "NA" },
+            // The payer's details are collected on Paymob's page; the API wants the fields present. Checked against the Paymob
+            // sandbox 2026-12-23: the email must look like an email ("NA" is refused with 400), the other fields accept "NA".
+            billing_data = new { first_name = "NA", last_name = "NA", email = "na@example.com", phone_number = "NA", street = "NA", building = "NA", floor = "NA", apartment = "NA", city = "NA", country = "EG", state = "NA" },
             special_reference = request.IdempotencyKey, // returned in the callback: how we find the attempt again
             redirection_url = request.ReturnUrl,
             notification_url = s.NotificationUrl
@@ -59,13 +60,30 @@ public sealed class PaymobPaymentProvider(HttpClient http) : IPaymentProvider
         message.Headers.Authorization = new AuthenticationHeaderValue("Token", s.SecretKey);
         using var response = await http.SendAsync(message, ct);
         if ((int)response.StatusCode >= 500) throw new HttpRequestException($"Paymob answered {(int)response.StatusCode}.");
-        if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Paymob refused the payment request ({(int)response.StatusCode}).");
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException($"Paymob refused the payment request ({(int)response.StatusCode}){RefusalReason(await response.Content.ReadAsStringAsync(ct))}.");
 
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         var clientSecret = doc.RootElement.TryGetProperty("client_secret", out var c) ? c.GetString() : null;
         if (string.IsNullOrEmpty(clientSecret)) throw new InvalidOperationException("Paymob did not return a checkout secret.");
         var url = $"{s.BaseUrl.TrimEnd('/')}/unifiedcheckout/?publicKey={Uri.EscapeDataString(s.PublicKey)}&clientSecret={Uri.EscapeDataString(clientSecret)}";
         return new AttemptStart(request.IdempotencyKey, RedirectUrl: url);
+    }
+
+    /// <summary>Paymob's reason for a refusal (its error body names the field or the unknown integration; it never carries our keys), cut short, or nothing.</summary>
+    public static string RefusalReason(string body)
+    {
+        var text = body.Trim();
+        if (text.Length == 0) return "";
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.String)
+                text = detail.GetString() ?? "";
+        }
+        catch (JsonException) { return ""; }
+        text = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return text.Length == 0 ? "" : ": " + (text.Length > 300 ? text[..300] : text);
     }
 
     public WebhookParse VerifyWebhook(string rawBody, IReadOnlyDictionary<string, string> headers, string secret)
