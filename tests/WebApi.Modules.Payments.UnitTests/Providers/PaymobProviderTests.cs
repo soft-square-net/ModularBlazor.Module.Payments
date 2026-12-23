@@ -130,6 +130,26 @@ public class PaymobProviderTests
         Assert.Equal(15000, sent.RootElement.GetProperty("amount").GetInt64());
         Assert.Equal(222, sent.RootElement.GetProperty("payment_methods")[0].GetInt32());
         Assert.Equal("pi_1:attempt:1", sent.RootElement.GetProperty("special_reference").GetString());
+        // The sandbox refuses an email that is not an email ("NA" gave a 400), so the placeholder looks like one.
+        Assert.Contains("@", sent.RootElement.GetProperty("billing_data").GetProperty("email").GetString());
+    }
+
+    [Theory]
+    [InlineData("""{"detail":"Integration ID does not exist in our system ."}""", ": Integration ID does not exist in our system .")]
+    [InlineData("""{"billing_data":{"email":["Enter a valid email address."]}}""", """: {"billing_data":{"email":["Enter a valid email address."]}}""")]
+    [InlineData("", "")]
+    [InlineData("<html>Bad request</html>", "")]
+    public void A_refusal_carries_paymobs_reason_when_it_has_one(string body, string expected) =>
+        Assert.Equal(expected, PaymobPaymentProvider.RefusalReason(body));
+
+    [Fact]
+    public async Task A_refused_attempt_says_why_and_never_includes_the_keys()
+    {
+        var req = new AttemptRequest("pi_1", PaymentMethods.Card, 100, "EGP", "k", "/r");
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => new PaymobPaymentProvider(new HttpClient(new StubHandler(HttpStatusCode.NotFound, """{"detail":"Integration ID does not exist in our system ."}""")))
+            .CreateAttemptAsync(req, Secret(), TestContext.Current.CancellationToken));
+        Assert.Contains("(404): Integration ID does not exist", ex.Message);
+        Assert.DoesNotContain("test_secret_key", ex.Message);
     }
 
     [Fact]
