@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using soft.square.net.WebApi.Contracts.Workflows;
 using soft.square.net.WebApi.Contracts.Messaging;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Modules.Payments.Core.Contracts;
@@ -312,7 +313,8 @@ public sealed class SimulateFakePaymentHandler(IRepository<PaymentIntent> intent
 /// </summary>
 public sealed record RequestRefundCommand(string Id, long AmountMinor, string Reason) : ICommand<Result<IntentDto>>;
 
-public sealed class RequestRefundHandler(IRepository<PaymentIntent> intents, IRepository<AuditEntry> audit, IAccessScopes access, IIntegrationEvents events, TimeProvider clock)
+public sealed class RequestRefundHandler(IRepository<PaymentIntent> intents, IRepository<AuditEntry> audit, IRepository<WorkflowOccurrence> occurrences,
+    IAccessScopes access, IIntegrationEvents events, TimeProvider clock)
     : ICommandHandler<RequestRefundCommand, Result<IntentDto>>
 {
     public async ValueTask<Result<IntentDto>> Handle(RequestRefundCommand command, CancellationToken ct)
@@ -327,12 +329,24 @@ public sealed class RequestRefundHandler(IRepository<PaymentIntent> intents, IRe
         events.Publish(PaymentEvents.RefundRequested, new RefundRequestedData(intent.PublicId, refund.Id, new PaymentSource(intent.SourceModule, intent.SourceKind, intent.SourceId),
             refund.AmountMinor, intent.Currency, me, now), $"payment:{intent.PublicId}:refund:{refund.Id}", intent.UnitPath);
         await audit.AddAsync(AuditEntry.Record(me, "refund.requested", intent.PublicId, $"{refund.AmountMinor} {intent.Currency}: {command.Reason}", now), ct);
+
+        // A payment that belongs to a unit has its refund decided by the workflow engine: only a notice here (which event, of which
+        // record, in which unit); the engine asks the confirm route for the rest. A payment without a unit keeps the page approval.
+        if (PaymentsWorkflowNames.NearestFirst(intent.UnitPath) is [var area, ..])
+        {
+            var occurrence = WorkflowOccurrence.Raise(refund.Id, PaymentsWorkflowNames.Requested);
+            await occurrences.AddAsync(occurrence, ct);
+            var record = PaymentsWorkflowNames.Record(refund.Id);
+            events.Publish(WorkflowSignal.TypeOf(PaymentsWorkflowNames.ModuleId),
+                new WorkflowSignal(PaymentsWorkflowNames.Requested, 1, record, area, occurrence.PublicId), record, intent.UnitPath);
+        }
         return IntentDto.From(intent);
     }
 }
 
 /// <summary>Approve a requested refund (not your own) and send it to the provider.</summary>
-public sealed record ApproveRefundCommand(string Id, int RefundId) : ICommand<Result<IntentDto>>;
+/// <param name="DecidedBy">Set only by the workflow route, after the platform's guard checked that this person holds the approve permission; otherwise the signed-in user.</param>
+public sealed record ApproveRefundCommand(string Id, int RefundId, string? DecidedBy = null) : ICommand<Result<IntentDto>>;
 
 public sealed class ApproveRefundHandler(IRepository<PaymentIntent> intents, IReadRepository<ProviderAccount> accounts, IRepository<AuditEntry> audit,
     PaymentProviders providers, ISecretProtector secrets, ITenantContext tenant, IAccessScopes access, IIntegrationEvents events, TimeProvider clock)
@@ -340,7 +354,7 @@ public sealed class ApproveRefundHandler(IRepository<PaymentIntent> intents, IRe
 {
     public async ValueTask<Result<IntentDto>> Handle(ApproveRefundCommand command, CancellationToken ct)
     {
-        if (access.UserId is not { Length: > 0 } me) return Result<IntentDto>.Unauthorized("Sign in first.");
+        if ((command.DecidedBy ?? access.UserId) is not { Length: > 0 } me) return Result<IntentDto>.Unauthorized("Sign in first.");
         var intent = await intents.FirstOrDefaultAsync(new IntentByPublicIdSpec(command.Id), ct);
         var refund = intent?.Refunds.FirstOrDefault(r => r.Id == command.RefundId);
         if (intent is null || refund is null) return Result<IntentDto>.NotFound();
@@ -385,14 +399,14 @@ public sealed class ApproveRefundHandler(IRepository<PaymentIntent> intents, IRe
 }
 
 /// <summary>Turn a requested refund down. No provider call; the amount can be asked for again.</summary>
-public sealed record RejectRefundCommand(string Id, int RefundId, string? Reason) : ICommand<Result<IntentDto>>;
+public sealed record RejectRefundCommand(string Id, int RefundId, string? Reason, string? DecidedBy = null) : ICommand<Result<IntentDto>>;
 
 public sealed class RejectRefundHandler(IRepository<PaymentIntent> intents, IRepository<AuditEntry> audit, IAccessScopes access, TimeProvider clock)
     : ICommandHandler<RejectRefundCommand, Result<IntentDto>>
 {
     public async ValueTask<Result<IntentDto>> Handle(RejectRefundCommand command, CancellationToken ct)
     {
-        if (access.UserId is not { Length: > 0 } me) return Result<IntentDto>.Unauthorized("Sign in first.");
+        if ((command.DecidedBy ?? access.UserId) is not { Length: > 0 } me) return Result<IntentDto>.Unauthorized("Sign in first.");
         var intent = await intents.FirstOrDefaultAsync(new IntentByPublicIdSpec(command.Id), ct);
         var refund = intent?.Refunds.FirstOrDefault(r => r.Id == command.RefundId);
         if (intent is null || refund is null) return Result<IntentDto>.NotFound();

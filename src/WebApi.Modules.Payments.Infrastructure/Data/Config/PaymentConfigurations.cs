@@ -81,6 +81,30 @@ public sealed class RefundConfiguration : IEntityTypeConfiguration<Refund>
         r.Property(x => x.DecidedBy).HasMaxLength(DataSchemaConstants.UserIdLength);
         r.Property(x => x.State).HasConversion<string>().HasMaxLength(20);
         r.Property(x => x.ProviderRef).HasMaxLength(DataSchemaConstants.ProviderRefLength);
+        r.Property(x => x.WorkflowRunId).HasMaxLength(128);
+    }
+}
+
+public sealed class WorkflowOccurrenceConfiguration : IEntityTypeConfiguration<WorkflowOccurrence>
+{
+    public void Configure(EntityTypeBuilder<WorkflowOccurrence> o)
+    {
+        o.ToTable("workflow_occurrences");
+        o.Property(x => x.PublicId).HasMaxLength(32);
+        o.Property(x => x.Event).HasMaxLength(64);
+        o.Property(x => x.RunId).HasMaxLength(128).IsConcurrencyToken();
+        o.HasIndex(x => new { x.TenantId, x.PublicId }).IsUnique();
+    }
+}
+
+public sealed class WorkflowCommandRecordConfiguration : IEntityTypeConfiguration<WorkflowCommandRecord>
+{
+    public void Configure(EntityTypeBuilder<WorkflowCommandRecord> c)
+    {
+        c.ToTable("workflow_commands");
+        c.Property(x => x.CommandId).HasMaxLength(128);
+        c.Property(x => x.RequestHash).HasMaxLength(64);
+        c.HasIndex(x => new { x.TenantId, x.CommandId }).IsUnique();
     }
 }
 

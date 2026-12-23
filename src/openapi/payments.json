@@ -3,7 +3,7 @@
   "info": {
     "title": "Payments",
     "description": "Online payments: payment requests from other modules, hosted checkout, provider adapters, refunds. Card data is never stored.",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "servers": [
     {
@@ -501,6 +501,138 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/payments/workflow/refunds/{id}/approve": {
+      "post": {
+        "tags": [
+          "Workflow"
+        ],
+        "operationId": "Payments_Workflow_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowCommandEnvelope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/payments/workflow/refunds/{id}/reject": {
+      "post": {
+        "tags": [
+          "Workflow"
+        ],
+        "operationId": "Payments_Workflow_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowCommandEnvelope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/payments/workflow/refunds/{id}/approvers": {
+      "post": {
+        "tags": [
+          "Workflow"
+        ],
+        "operationId": "Payments_Workflow_approvers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowApproversRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/payments/workflow/refunds/{id}/requested": {
+      "post": {
+        "tags": [
+          "Workflow"
+        ],
+        "operationId": "Payments_Workflow_requested",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowEventConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
           }
         }
       }
@@ -1490,6 +1622,114 @@
             "type": "boolean"
           }
         }
+      },
+      "WorkflowApproversRequest": {
+        "required": [
+          "runId",
+          "record",
+          "area"
+        ],
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "record": {
+            "type": "string"
+          },
+          "area": {
+            "type": "string"
+          },
+          "userId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "choice": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "WorkflowCommandDecision": {
+        "required": [
+          "userId",
+          "taskId"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          }
+        }
+      },
+      "WorkflowCommandEnvelope": {
+        "required": [
+          "commandId",
+          "runId",
+          "record",
+          "area",
+          "expectedVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "commandId": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "record": {
+            "type": "string"
+          },
+          "area": {
+            "type": "string"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "decision": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WorkflowCommandDecision"
+              }
+            ]
+          },
+          "input": { }
+        }
+      },
+      "WorkflowEventConfirmRequest": {
+        "required": [
+          "occurrence",
+          "runId",
+          "record",
+          "area"
+        ],
+        "type": "object",
+        "properties": {
+          "occurrence": {
+            "type": "string"
+          },
+          "runId": {
+            "type": "string"
+          },
+          "record": {
+            "type": "string"
+          },
+          "area": {
+            "type": "string"
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -1527,6 +1767,9 @@
     },
     {
       "name": "Reconciliation"
+    },
+    {
+      "name": "Workflow"
     },
     {
       "name": "Housekeeping"

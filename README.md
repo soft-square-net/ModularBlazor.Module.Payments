@@ -137,3 +137,25 @@ Data stays in the Docker volume `payments-playground-data` and in `playground/.d
 
 Trunk-based: `main` always builds an installable module; short-lived `feat/...` and `fix/...` branches; a release is
 a tag such as `v1.2.0`.
+
+## Refund approval through the workflow engine
+
+A refund of a payment that carries a `UnitPath` is also announced to the platform's workflow engine (domain `payments`, record
+`refund`, start event `requested`). The engine's **Ask user** step asks whoever holds `payments.refund.approve` **in the payment's
+unit or a unit above it, nearest first** (a grant for the whole tenant and platform roles do not count), never the person who asked
+for the refund. The first valid answer wins; the module then does what the page does: `approve` sends the refund to the provider,
+`reject` turns it down. A payment without a unit keeps the page approval, and the page approval stays available.
+
+- **Routes** (`/api/payments/workflow/refunds/{id}/...`): `requested` (confirm), `approvers`, `approve`, `reject`. They need
+  `payments.workflow.command`, which belongs to the domain's workflow client only; the platform's `WorkflowEventGuard`,
+  `WorkflowApproversGuard` and `WorkflowCommandGuard` make the real checks. A command id is stored, so a retry gets the same answer;
+  if the provider does not answer, nothing is recorded and the engine tries again with the same refund key.
+- **Default workflow:** `Workflows/refund-approval.v1.json` (ask, then approve or reject; one `Finish` per branch).
+- **Setting up** (as in the Leave sample): register the workflow client in the identity service, set
+  `Workflows:Domains:payments:ClientId` / `:ClientSecret` on the hosts, grant the client `payments.workflow.command` in each tenant,
+  and have a platform operator set `Elsa:Providers:payments = payments` in the `elsa` module's settings, then restart the hosts that
+  run `elsa`. Never commit a secret.
+- **Not done:** no withdraw signal (a refund cannot be withdrawn), no run-record check route for timelines, no amount levels (one
+  level; thresholds are a workflow edit), and the page does not yet show the pending question.
+- **Not verified:** the engine has never been run against this module end to end. The tests cover the module's rules and the
+  announcement; the platform's contract kits are not run over the routes.

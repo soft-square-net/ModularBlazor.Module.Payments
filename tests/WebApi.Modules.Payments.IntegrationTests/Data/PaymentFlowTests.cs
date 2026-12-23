@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Contracts.Messaging;
+using soft.square.net.WebApi.Contracts.Workflows;
 using soft.square.net.WebApi.Contracts.Security;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Data;
@@ -82,6 +83,7 @@ public sealed class PaymentFlowTests : IDisposable
         public EfRepository<ProviderAccount> Accounts => new(Db);
         public EfRepository<WebhookEvent> Inbox => new(Db);
         public EfRepository<AuditEntry> Audit => new(Db);
+        public EfRepository<WorkflowOccurrence> Occurrences => new(Db);
         public EfRepository<ReconciliationDifference> Differences => new(Db);
 
         public ExpireStalePaymentsHandler Sweeper => new(Intents, Audit, Access, events, clock);
@@ -208,7 +210,7 @@ public sealed class PaymentFlowTests : IDisposable
         int refundId;
         using (var ask = For())
         {
-            var requested = await new RequestRefundHandler(ask.Intents, ask.Audit, ask.Access, _events, _clock).Handle(new RequestRefundCommand(id, 4_000, "damaged"), Ct);
+            var requested = await new RequestRefundHandler(ask.Intents, ask.Audit, ask.Occurrences, ask.Access, _events, _clock).Handle(new RequestRefundCommand(id, 4_000, "damaged"), Ct);
             requested.IsSuccess.ShouldBeTrue();
             requested.Value.RefundedMinor.ShouldBe(0);
             requested.Value.Refunds.Single().State.ShouldBe("Requested");
@@ -234,7 +236,7 @@ public sealed class PaymentFlowTests : IDisposable
 
         // More than what is left is refused at request time; a settled refund cannot be approved again.
         using var more = For();
-        await Should.ThrowAsync<DomainException>(async () => await new RequestRefundHandler(more.Intents, more.Audit, more.Access, _events, _clock)
+        await Should.ThrowAsync<DomainException>(async () => await new RequestRefundHandler(more.Intents, more.Audit, more.Occurrences, more.Access, _events, _clock)
             .Handle(new RequestRefundCommand(id, 6_001, "too much"), Ct));
         using (var again = For().Signed("approver-3")) await Should.ThrowAsync<DomainException>(async () => await Approver(again).Handle(new ApproveRefundCommand(id, refundId), Ct));
 
@@ -250,7 +252,7 @@ public sealed class PaymentFlowTests : IDisposable
         using (var s = For()) await s.Webhooks.Handle(Report(reference, "payment.succeeded", 10_000), Ct);
         int refundId;
         using (var ask = For())
-            refundId = (await new RequestRefundHandler(ask.Intents, ask.Audit, ask.Access, _events, _clock).Handle(new RequestRefundCommand(id, 10_000, "changed mind"), Ct)).Value.Refunds.Single().Id;
+            refundId = (await new RequestRefundHandler(ask.Intents, ask.Audit, ask.Occurrences, ask.Access, _events, _clock).Handle(new RequestRefundCommand(id, 10_000, "changed mind"), Ct)).Value.Refunds.Single().Id;
 
         using var no = For().Signed("approver-2");
         var rejected = await new RejectRefundHandler(no.Intents, no.Audit, no.Access, _clock).Handle(new RejectRefundCommand(id, refundId, "not eligible"), Ct);
@@ -260,7 +262,7 @@ public sealed class PaymentFlowTests : IDisposable
 
         // The whole amount can be asked for again.
         using var ask2 = For();
-        (await new RequestRefundHandler(ask2.Intents, ask2.Audit, ask2.Access, _events, _clock).Handle(new RequestRefundCommand(id, 10_000, "again"), Ct)).IsSuccess.ShouldBeTrue();
+        (await new RequestRefundHandler(ask2.Intents, ask2.Audit, ask2.Occurrences, ask2.Access, _events, _clock).Handle(new RequestRefundCommand(id, 10_000, "again"), Ct)).IsSuccess.ShouldBeTrue();
     }
 
     /// <summary>A provider that needs the "payer came back" step: the fake one, plus a confirm answer we choose.</summary>
@@ -530,5 +532,68 @@ public sealed class PaymentFlowTests : IDisposable
         using var s = For();
         await Should.ThrowAsync<DomainException>(async () => await new CreateIntentHandler(s.Intents, s.Access, _clock).Handle(new CreateIntentCommand(new PaymentRequest(
             new PaymentSource("realestate", "deposit", "9"), "EGP", [new PaymentLineRequest("L1", "Deposit", 1, 10_000, 0)], "k-bad", UnitPath: path)), Ct));
+    }
+
+    private async Task<string> PaidAsync(string? unitPath, string key)
+    {
+        string id;
+        using (var s = For())
+        {
+            await s.SetUpFakeAsync();
+            id = (await new CreateIntentHandler(s.Intents, s.Access, _clock).Handle(new CreateIntentCommand(new PaymentRequest(
+                new PaymentSource("realestate", "deposit", key), "EGP", [new PaymentLineRequest("L1", "Deposit", 1, 10_000, 0)], key, UnitPath: unitPath)), Ct)).Value.Id;
+            await s.StartAsync(id);
+        }
+        string reference;
+        using (var s = For()) reference = (await s.Intents.FirstOrDefaultAsync(new IntentByPublicIdSpec(id), Ct))!.Attempts.Single().ProviderRef!;
+        using (var s = For()) await s.Webhooks.Handle(Report(reference, "payment.succeeded", 10_000), Ct);
+        return id;
+    }
+
+    [Fact]
+    public async Task ARefundOfAPaymentInAUnitIsAnnouncedToTheWorkflowEngineWithItsUnit()
+    {
+        var id = await PaidAsync(Unit, "wf-1");
+        using (var ask = For())
+            (await new RequestRefundHandler(ask.Intents, ask.Audit, ask.Occurrences, ask.Access, _events, _clock).Handle(new RequestRefundCommand(id, 4_000, "damaged"), Ct)).IsSuccess.ShouldBeTrue();
+
+        var signal = _events.Published.Single(e => e.Type == WorkflowSignal.TypeOf("payments")).Data.ShouldBeOfType<WorkflowSignal>();
+        signal.Event.ShouldBe("requested");
+        signal.Area.ShouldBe("unit:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"); // the payment's own unit, the nearest
+        _events.Units.ShouldContain((WorkflowSignal.TypeOf("payments"), Unit));
+        using var read = For();
+        read.Db.WorkflowOccurrences.Single().PublicId.ShouldBe(signal.Occurrence);
+    }
+
+    [Fact]
+    public async Task ARefundOfAPaymentWithoutAUnitStaysWithThePageApproval()
+    {
+        var id = await PaidAsync(null, "wf-2");
+        using (var ask = For())
+            (await new RequestRefundHandler(ask.Intents, ask.Audit, ask.Occurrences, ask.Access, _events, _clock).Handle(new RequestRefundCommand(id, 4_000, "damaged"), Ct)).IsSuccess.ShouldBeTrue();
+
+        _events.Published.ShouldNotContain(e => e.Type == WorkflowSignal.TypeOf("payments"));
+        using var read = For();
+        read.Db.WorkflowOccurrences.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task TheWorkflowDecidesInTheNameOfTheApproverNotOfItsOwnClient()
+    {
+        var id = await PaidAsync(Unit, "wf-3");
+        int refundId;
+        using (var ask = For())
+            refundId = (await new RequestRefundHandler(ask.Intents, ask.Audit, ask.Occurrences, ask.Access, _events, _clock).Handle(new RequestRefundCommand(id, 4_000, "damaged"), Ct)).Value.Refunds.Single().Id;
+
+        ApproveRefundHandler Approver(Scope x) => new(x.Intents, x.Accounts, x.Audit, x.Providers, x.Secrets, x.TenantContext, x.Access, _events, _clock);
+        // The caller is the workflow's client; the person who answered is named by the guarded route.
+        using (var self = For().Signed("workflow-client")) await Should.ThrowAsync<DomainException>(async () => await Approver(self).Handle(new ApproveRefundCommand(id, refundId, "admin-1"), Ct));
+        using (var ok = For().Signed("workflow-client"))
+        {
+            var done = await Approver(ok).Handle(new ApproveRefundCommand(id, refundId, "approver-9"), Ct);
+            done.IsSuccess.ShouldBeTrue();
+            done.Value.Refunds.Single().DecidedBy.ShouldBe("approver-9");
+            done.Value.Refunds.Single().State.ShouldBe("Completed");
+        }
     }
 }
