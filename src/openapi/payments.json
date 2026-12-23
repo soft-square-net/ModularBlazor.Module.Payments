@@ -780,6 +780,29 @@
           }
         }
       }
+    },
+    "/api/payments/providers/available": {
+      "get": {
+        "tags": [
+          "Providers"
+        ],
+        "operationId": "Payments_ListAvailableProviders",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderInfoDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1446,6 +1469,24 @@
           }
         }
       },
+      "ProviderInfoDto": {
+        "required": [
+          "key",
+          "methods"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "ProviderAccountDto": {
         "required": [
           "provider",
@@ -1709,7 +1750,7 @@
               }
             ]
           },
-          "input": { }
+          "input": {}
         }
       },
       "WorkflowEventConfirmRequest": {

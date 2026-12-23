@@ -359,6 +359,17 @@ public sealed class PaymentFlowTests : IDisposable
         result.Status.ShouldBe(Ardalis.Result.ResultStatus.Invalid);
     }
 
+    [Fact]
+    public async Task TheProvidersThisHostCanTalkToAreListedWithTheirMethods()
+    {
+        using var s = For();
+        var result = await new ListAvailableProvidersHandler(s.Providers).Handle(new ListAvailableProvidersQuery(), Ct);
+        result.IsSuccess.ShouldBeTrue();
+        var fake = result.Value.ShouldHaveSingleItem();
+        fake.Key.ShouldBe("fake");
+        fake.Methods.ShouldBe(new FakePaymentProvider().Methods);
+    }
+
     private static ReconcileCommand Run(params ProviderTransaction[] lines) =>
         new("fake", new DateTimeOffset(2026, 12, 22, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero), lines);
 
