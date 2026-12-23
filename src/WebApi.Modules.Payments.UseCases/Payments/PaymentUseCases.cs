@@ -328,7 +328,6 @@ public sealed class RequestRefundHandler(IRepository<PaymentIntent> intents, IRe
         await intents.UpdateAsync(intent, ct);
         events.Publish(PaymentEvents.RefundRequested, new RefundRequestedData(intent.PublicId, refund.Id, new PaymentSource(intent.SourceModule, intent.SourceKind, intent.SourceId),
             refund.AmountMinor, intent.Currency, me, now), $"payment:{intent.PublicId}:refund:{refund.Id}", intent.UnitPath);
-        await audit.AddAsync(AuditEntry.Record(me, "refund.requested", intent.PublicId, $"{refund.AmountMinor} {intent.Currency}: {command.Reason}", now), ct);
 
         // A payment that belongs to a unit has its refund decided by the workflow engine: only a notice here (which event, of which
         // record, in which unit); the engine asks the confirm route for the rest. A payment without a unit keeps the page approval.
@@ -340,6 +339,9 @@ public sealed class RequestRefundHandler(IRepository<PaymentIntent> intents, IRe
             events.Publish(WorkflowSignal.TypeOf(PaymentsWorkflowNames.ModuleId),
                 new WorkflowSignal(PaymentsWorkflowNames.Requested, 1, record, area, occurrence.PublicId), record, intent.UnitPath);
         }
+        // Last on purpose: publishing only stages the outbox rows in the context, and this save writes them. A publish after the
+        // final save would be lost (the workflow notice was, until the contract tests caught it).
+        await audit.AddAsync(AuditEntry.Record(me, "refund.requested", intent.PublicId, $"{refund.AmountMinor} {intent.Currency}: {command.Reason}", now), ct);
         return IntentDto.From(intent);
     }
 }

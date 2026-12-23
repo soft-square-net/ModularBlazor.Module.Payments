@@ -157,5 +157,7 @@ for the refund. The first valid answer wins; the module then does what the page 
   run `elsa`. Never commit a secret.
 - **Not done:** no withdraw signal (a refund cannot be withdrawn), no run-record check route for timelines, no amount levels (one
   level; thresholds are a workflow edit), and the staff page shows "an approver is asked in My work" instead of the Approve/Reject buttons once the engine has taken the refund up (the page's own buttons remain for refunds it has not).
-- **Not verified:** the engine has never been run against this module end to end. The tests cover the module's rules and the
-  announcement; the platform's contract kits are not run over the routes.
+- **Tested:** the platform's contract kits (`WebApi.Workflows.Testing`) run over the real routes on a test server
+  (`tests/WebApi.Modules.Payments.WorkflowTests`: both actions, the approvers route and the `requested` event; fake provider, SQLite,
+  no network). They found that the workflow notice was never saved; it is now.
+- **Not verified:** the engine has never been run against this module end to end (identity, broker, the elsa pool and the gateway).

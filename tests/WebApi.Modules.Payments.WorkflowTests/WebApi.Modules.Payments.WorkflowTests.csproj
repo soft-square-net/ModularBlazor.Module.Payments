@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The platform's workflow contract kit over the module's real refund routes (/workflow/refunds/...), on a test server.
+    A test host stands in for the platform's (sign-in, grants, the domain's identity, the outbox); the database is SQLite.
+    No network, no real key: the only payment provider is the module's fake one.
+  -->
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="soft.square.net.WebApi.Data" Version="$(ModularBlazorPlatformVersion)" />
+    <PackageReference Include="soft.square.net.WebApi.Workflows.Testing" Version="$(ModularBlazorPlatformVersion)" />
+    <PackageReference Include="Carter" Version="10.0.0" />
+    <PackageReference Include="Mediator.Abstractions" Version="$(MediatorVersion)" />
+    <PackageReference Include="Ardalis.Result" Version="$(ArdalisResultVersion)" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.7" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.14" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\WebApi.Modules.Payments.Web\WebApi.Modules.Payments.Web.csproj" />
+  </ItemGroup>
+
+</Project>
